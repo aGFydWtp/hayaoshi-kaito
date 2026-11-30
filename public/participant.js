@@ -1,4 +1,4 @@
-import { answersTable, createConnection, el, replaceChildren, roomIdFromPath } from "/common.js";
+import { answersList, createConnection, el, icons, replaceChildren, roomIdFromPath, roundLabel } from "/common.js";
 
 const app = document.getElementById("app");
 const statusEl = document.getElementById("status");
@@ -119,16 +119,18 @@ function onError(msg) {
 // ------------------------------------------------------------------
 
 function render() {
+  // 画面の種類を body に示し、CSS でレイアウトを切り替える（名前入力は大きな見出し など）
+  document.body.dataset.view = viewName();
   if (fatal) {
     renderedKey = "fatal";
     meEl.hidden = true;
     renameForm.hidden = true;
-    replaceChildren(app, el("p", { className: "error", text: fatal }));
+    replaceChildren(app, el("p", { className: "error section", text: fatal }));
     return;
   }
   if (!state) {
     renderedKey = null;
-    replaceChildren(app, el("p", { text: "接続中…" }));
+    replaceChildren(app, el("p", { className: "section", text: "接続中…" }));
     return;
   }
 
@@ -148,6 +150,17 @@ function render() {
   if (q.status === "published") return renderView(null, renderResults);
   if (state.myAnswer && !editing) return renderView(null, renderSubmitted);
   return renderView(`answer:${q.round}:${editing ? "edit" : "new"}`, renderAnswerForm);
+}
+
+/** render() と同じ条件で、いま表示する画面の名前を返す */
+function viewName() {
+  if (fatal) return "fatal";
+  if (!state) return "connecting";
+  if (pending) return "pending";
+  if (!state.me) return "name";
+  if (state.question.status === "published") return "results";
+  if (state.myAnswer && !editing) return "submitted";
+  return "answer";
 }
 
 /** 入力欄のある画面は、同じ画面のままなら作り直さない（入力中の文字とフォーカスを保つ） */
@@ -182,20 +195,38 @@ function updateNotice() {
   n.hidden = !notice;
 }
 
-function roundTitle() {
-  return el("h2", { text: `第${state.question.round}問` });
+/** 「第N問」の見出し。compact は公開後の一覧用（右にバッジを置く） */
+function roundTitle({ compact = false, badge = null } = {}) {
+  return el("div", { className: compact ? "round-head compact" : "round-head" }, [
+    el("h2", { className: "round-title" }, roundLabel(state.question.round)),
+    badge,
+  ]);
+}
+
+/** 自分の回答を大きく見せるカード */
+function answerCard(answer) {
+  return el("div", { className: "answer-card" }, [
+    el("div", { className: "answer-card-head" }, [
+      el("span", { text: "回答" }),
+      el("span", {}, roundLabel(state.question.round)),
+    ]),
+    el("p", { className: answer.length > 12 ? "my-answer long" : "my-answer", text: answer }),
+  ]);
+}
+
+function resubmitHint() {
+  return el("p", { className: "hint" }, [icons.info(), "送り直すと到着順は最後になります"]);
 }
 
 function renderNameForm() {
   const input = el("input", {
+    className: "input-lg",
     attrs: { type: "text", id: "name-input", maxlength: "40", autocomplete: "off", required: "" },
   });
-  const form = el("form", { className: "panel" }, [
+  const form = el("form", { className: "stack entry-form" }, [
     el("label", { text: "名前（20 文字以内）", attrs: { for: "name-input" } }),
-    el("div", { className: "copy-row" }, [
-      input,
-      el("button", { className: "primary", text: "参加", attrs: { type: "submit" } }),
-    ]),
+    input,
+    el("button", { className: "primary block", text: "参加", attrs: { type: "submit" } }),
   ]);
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -209,17 +240,16 @@ function renderNameForm() {
 
 function renderAnswerForm() {
   const input = el("input", {
+    className: "input-answer",
     attrs: { type: "text", id: "answer-input", maxlength: "400", autocomplete: "off", required: "" },
   });
   if (draft !== null) input.value = draft;
   else if (editing && state.myAnswer) input.value = state.myAnswer.answer;
   draft = null;
-  const form = el("form", { className: "panel" }, [
+  const form = el("form", { className: "stack answer-form" }, [
     el("label", { text: "回答（200 文字以内）", attrs: { for: "answer-input" } }),
-    el("div", { className: "copy-row" }, [
-      input,
-      el("button", { className: "primary", text: "送信", attrs: { type: "submit" } }),
-    ]),
+    input,
+    el("button", { className: "primary block", text: "送信", attrs: { type: "submit" } }),
   ]);
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -227,16 +257,19 @@ function renderAnswerForm() {
   });
   const children = [roundTitle(), form];
   if (editing) {
-    children.push(el("p", { className: "hint", text: "送り直すと到着順は最後になります" }));
     children.push(
-      el("button", {
-        text: "送り直さずに戻る",
-        attrs: { type: "button" },
-        onClick: () => {
-          editing = false;
-          render();
-        },
-      }),
+      el("div", { className: "section" }, [
+        resubmitHint(),
+        el("button", {
+          className: "block secondary",
+          text: "送り直さずに戻る",
+          attrs: { type: "button" },
+          onClick: () => {
+            editing = false;
+            render();
+          },
+        }),
+      ]),
     );
   }
   children.push(noticeEl());
@@ -247,21 +280,20 @@ function renderAnswerForm() {
 function renderPending() {
   return [
     roundTitle(),
-    el("p", { text: "送信中…" }),
-    el("p", { className: "my-answer", text: pending.answer }),
+    el("div", { className: "section" }, [el("p", { className: "sending", text: "送信中…" }), answerCard(pending.answer)]),
     noticeEl(),
   ];
 }
 
 function renderSubmitted() {
-  const children = [
-    roundTitle(),
-    el("p", { className: "done", text: "送信しました" }),
-    el("p", { className: "my-answer", text: state.myAnswer.answer }),
-  ];
+  const section = el("div", { className: "section" }, [
+    el("p", { className: "done" }, [el("span", { className: "done-icon" }, [icons.check()]), "送信しました"]),
+    answerCard(state.myAnswer.answer),
+  ]);
   if (state.allowResubmit) {
-    children.push(
+    section.append(
       el("button", {
+        className: "block secondary",
         text: "修正して送り直す",
         attrs: { type: "button" },
         onClick: () => {
@@ -270,19 +302,23 @@ function renderSubmitted() {
           render();
         },
       }),
+      resubmitHint(),
     );
-    children.push(el("p", { className: "hint", text: "送り直すと到着順は最後になります" }));
   }
-  children.push(noticeEl());
-  return children;
+  return [roundTitle(), section, noticeEl()];
 }
 
 function renderResults() {
   return [
-    roundTitle(),
-    el("p", { className: "badge published", text: "公開済み" }),
-    el("h3", { text: "全回答（サーバー到着順）" }),
-    answersTable(state.results ?? [], { highlight: (r) => r.mine }),
+    roundTitle({ compact: true, badge: el("p", { className: "badge published", text: "公開済み" }) }),
+    el("div", { className: "list-head" }, [
+      el("h3", { text: "全回答（サーバー到着順）" }),
+      el("span", { className: "col desk-only", text: "順位", attrs: { "aria-hidden": "true" } }),
+      el("span", { className: "col desk-only", text: "名前", attrs: { "aria-hidden": "true" } }),
+      el("span", { className: "col desk-only", text: "回答", attrs: { "aria-hidden": "true" } }),
+      el("span", { className: "col", text: "正誤", attrs: { "aria-hidden": "true" } }),
+    ]),
+    answersList(state.results ?? [], { highlight: (r) => r.mine }),
   ];
 }
 

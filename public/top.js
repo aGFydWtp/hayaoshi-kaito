@@ -1,4 +1,5 @@
 import { copyText } from "/common.js";
+import { qrBlock } from "/qr.js";
 
 const createButton = document.getElementById("create");
 const errorEl = document.getElementById("error");
@@ -6,6 +7,7 @@ const resultEl = document.getElementById("result");
 const participantInput = document.getElementById("participant-url");
 const adminInput = document.getElementById("admin-url");
 const openAdmin = document.getElementById("open-admin");
+const participantQr = document.getElementById("participant-qr");
 
 createButton.addEventListener("click", async () => {
   createButton.disabled = true;
@@ -20,6 +22,13 @@ createButton.addEventListener("click", async () => {
     participantInput.value = participantUrl;
     adminInput.value = adminUrl;
     openAdmin.href = adminUrl;
+    // QR には参加者 URL だけを載せる（管理者トークンは入れない）
+    try {
+      participantQr.replaceChildren(qrBlock(participantUrl, roomId));
+    } catch {
+      // QR が描けなくても URL のコピーは使えるので、ルーム作成の失敗としては扱わない
+      participantQr.replaceChildren();
+    }
     resultEl.hidden = false;
     createButton.hidden = true;
   } catch {

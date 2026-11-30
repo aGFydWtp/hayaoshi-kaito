@@ -3,27 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <meta name="referrer" content="no-referrer">
   <title>早押し回答 - 管理者</title>
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
-  <header class="site-header admin-header">
-    <h1>早押し回答（管理者）</h1>
-    <div class="copy-row">
-      <input id="participant-url" type="text" readonly aria-label="参加者 URL">
-      <button id="copy-participant" type="button">参加者 URL をコピー</button>
+<body class="admin">
+  <header class="site-header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>早押し回答（管理者）</h1>
     </div>
-    <label class="toggle">
-      回答の送り直し:
-      <select id="allow-resubmit">
-        <option value="0">不許可</option>
-        <option value="1">許可</option>
-      </select>
-    </label>
   </header>
   <div id="status" class="status" role="status" hidden></div>
-  <main id="app"><p>接続中…</p></main>
+  <div class="admin-layout">
+    <aside class="room-panel" aria-label="ルーム設定">
+      <div class="panel-block">
+        <label for="participant-url" class="desk-label">参加者 URL</label>
+        <div class="copy-row">
+          <textarea id="participant-url" class="input-url" rows="2" readonly spellcheck="false"></textarea>
+          <button id="copy-participant" type="button">URL をコピー</button>
+        </div>
+        <details id="qr-details" class="qr-details" hidden>
+          <summary>参加者用 QR コード</summary>
+          <div id="qr-slot"></div>
+        </details>
+      </div>
+      <div class="panel-block setting-row">
+        <label for="allow-resubmit">回答の送り直し</label>
+        <div class="select-wrap">
+          <select id="allow-resubmit">
+            <option value="0">不許可</option>
+            <option value="1">許可</option>
+          </select>
+          <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4l4 4 4-4"/></svg>
+        </div>
+      </div>
+      <div class="panel-block round-nav-block">
+        <h2 class="desk-only">問題切替</h2>
+        <div id="round-nav"></div>
+      </div>
+    </aside>
+    <main id="app" class="board"><p class="section">接続中…</p></main>
+  </div>
   <script type="module" src="/admin.js"></script>
 </body>
 </html>

@@ -117,42 +117,99 @@ export function roomIdFromPath() {
   return m ? m[1] : null;
 }
 
-/** 正誤マークの表示 */
-export function markLabel(mark) {
-  if (mark === "correct") return "○";
-  if (mark === "wrong") return "×";
-  return "";
+// ------------------------------------------------------------------
+// アイコン（インライン SVG。色は currentColor で CSS から決める）
+// ------------------------------------------------------------------
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgIcon(size, attrs, shapes) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  const base = {
+    width: size,
+    height: size,
+    viewBox: `0 0 ${size} ${size}`,
+    fill: "none",
+    stroke: "currentColor",
+    "aria-hidden": "true",
+    focusable: "false",
+    ...attrs,
+  };
+  for (const [k, v] of Object.entries(base)) svg.setAttribute(k, String(v));
+  for (const [tag, shapeAttrs] of shapes) {
+    const shape = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(shapeAttrs)) shape.setAttribute(k, String(v));
+    svg.append(shape);
+  }
+  return svg;
 }
 
-/** 回答一覧の表（順位・名前・回答・正誤）。extraCell(row) で列を追加できる */
-export function answersTable(rows, { highlight, extraHeader, extraCell } = {}) {
-  const thead = el("thead", {}, [
-    el("tr", {}, [
-      el("th", { text: "順位" }),
-      el("th", { text: "名前" }),
-      el("th", { text: "回答" }),
-      el("th", { text: "正誤" }),
-      extraHeader ? el("th", { text: extraHeader }) : null,
+export const icons = {
+  check: () => svgIcon(18, { "stroke-width": 2.5, "stroke-linecap": "square" }, [["path", { d: "M3.5 9.5l3.5 3.5 7.5-8" }]]),
+  info: () =>
+    svgIcon(16, { "stroke-width": 1.5 }, [
+      ["rect", { x: 1.75, y: 1.75, width: 12.5, height: 12.5, rx: 1 }],
+      ["path", { d: "M8 7v4.5M8 4.5v.5" }],
     ]),
-  ]);
-  const tbody = el("tbody");
+  /** 一覧の ○（28px） */
+  maru: () => svgIcon(28, { "stroke-width": 3.5 }, [["circle", { cx: 14, cy: 14, r: 10 }]]),
+  /** 一覧の ×（28px） */
+  batsu: () => svgIcon(28, { "stroke-width": 3.5, "stroke-linecap": "square" }, [["path", { d: "M7 7l14 14M21 7L7 21" }]]),
+  /** 判定ボタンの ○（22px） */
+  maruSmall: () => svgIcon(22, { "stroke-width": 3 }, [["circle", { cx: 11, cy: 11, r: 7.5 }]]),
+  /** コピー（22px） */
+  copy: () =>
+    svgIcon(22, { "stroke-width": 2 }, [
+      ["rect", { x: 7, y: 7, width: 12, height: 12, rx: 1 }],
+      ["path", { d: "M15 7V3H3v12h4" }],
+    ]),
+  /** 保存（ダウンロード、22px） */
+  download: () =>
+    svgIcon(22, { "stroke-width": 2, "stroke-linecap": "square" }, [["path", { d: "M11 3v10M6.5 8.5L11 13l4.5-4.5M3.5 15v3.5h15V15" }]]),
+  /** 判定ボタンの ×（22px） */
+  batsuSmall: () =>
+    svgIcon(22, { "stroke-width": 3, "stroke-linecap": "square" }, [["path", { d: "M5 5l12 12M17 5L5 17" }]]),
+};
+
+/** 「第N問」の N を等幅数字で表示する子要素の並び */
+export function roundLabel(round, suffix = "問") {
+  return ["第", el("span", { className: "num", text: round }), suffix];
+}
+
+/** 正誤マークのセル（○ / × / 未判定）。読み上げ用に aria-label を付ける */
+function markCell(mark) {
+  if (mark === "correct") {
+    return el("span", { className: "mark mark-correct", attrs: { role: "img", "aria-label": "正解" } }, [icons.maru()]);
+  }
+  if (mark === "wrong") {
+    return el("span", { className: "mark mark-wrong", attrs: { role: "img", "aria-label": "不正解" } }, [icons.batsu()]);
+  }
+  return el("span", { className: "mark mark-none", attrs: { role: "img", "aria-label": "未判定" } });
+}
+
+/**
+ * 回答一覧（順位・名前・回答・正誤）を ol で返す。
+ * actions(row) を渡すと正誤マークの代わりにその要素（管理者の判定ボタン）を置く。
+ */
+export function answersList(rows, { highlight, actions, className } = {}) {
+  const list = el("ol", { className: className ? `answers ${className}` : "answers" });
   for (const r of rows) {
     const mine = Boolean(highlight && highlight(r));
+    const rank = String(r.rank);
+    const rankClass = ["rank", Number(r.rank) <= 3 ? "top" : "", rank.length >= 3 ? "wide" : ""]
+      .filter(Boolean)
+      .join(" ");
     // 自分の行は色だけでなく「（あなた）」と aria-current でも示す
-    const tr = el("tr", { className: mine ? "mine" : "", attrs: mine ? { "aria-current": "true" } : {} }, [
-      el("td", { className: "rank", text: r.rank }),
-      el("td", { className: "name", text: mine ? `${r.name}（あなた）` : r.name }),
-      el("td", { className: "answer", text: r.answer }),
-      el("td", { className: `mark mark-${r.mark ?? "none"}`, text: markLabel(r.mark) }),
-      extraCell ? extraCell(r) : null,
+    const li = el("li", { className: mine ? "mine" : "", attrs: mine ? { "aria-current": "true" } : {} }, [
+      el("span", { className: rankClass, text: rank }, [el("span", { className: "visually-hidden", text: "位" })]),
+      el("div", { className: "who" }, [
+        el("div", { className: "name", text: mine ? `${r.name}（あなた）` : r.name }),
+        el("div", { className: "answer", text: r.answer }),
+      ]),
+      actions ? actions(r) : markCell(r.mark),
     ]);
-    tbody.append(tr);
+    list.append(li);
   }
-  if (rows.length === 0) {
-    tbody.append(
-      el("tr", {}, [el("td", { text: "まだ回答はありません", attrs: { colspan: extraCell ? "5" : "4" } })]),
-    );
-  }
-  // 狭い画面では表だけを横スクロールさせる
-  return el("div", { className: "table-scroll" }, [el("table", { className: "answers" }, [thead, tbody])]);
+  if (rows.length === 0) list.append(el("li", { className: "empty", text: "まだ回答はありません" }));
+  return list;
 }
