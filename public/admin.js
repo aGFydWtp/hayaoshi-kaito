@@ -5,17 +5,96 @@ const app = document.getElementById("app");
 const statusEl = document.getElementById("status");
 const participantUrlInput = document.getElementById("participant-url");
 const allowResubmitSelect = document.getElementById("allow-resubmit");
-const qrDetails = document.getElementById("qr-details");
+const qrSection = document.getElementById("qr-section");
 const qrSlot = document.getElementById("qr-slot");
-const roundNav = document.getElementById("round-nav");
+const settingsDialog = document.getElementById("settings");
+const settingsOpenButton = document.getElementById("settings-open");
 
-// 広い画面では左パネルに QR を常に表示する（狭い画面では折りたたみ）
-const wideScreen = window.matchMedia("(min-width: 1200px)");
-function syncQrOpen() {
-  if (wideScreen.matches) qrDetails.open = true;
+// ------------------------------------------------------------------
+// ルーム設定: 同じ <dialog> を、狭い画面では全画面モーダル、PC ではポップオーバーとして開く
+// ------------------------------------------------------------------
+
+const wideScreen = window.matchMedia("(min-width: 960px)");
+const popoverSupported = typeof settingsDialog.showPopover === "function";
+const anchorSupported = Boolean(window.CSS?.supports?.("anchor-name: --settings"));
+
+function usePopover() {
+  return popoverSupported && wideScreen.matches;
 }
-wideScreen.addEventListener("change", syncQrOpen);
-syncQrOpen();
+
+function popoverOpen() {
+  return popoverSupported && settingsDialog.matches(":popover-open");
+}
+
+function setExpanded(open) {
+  settingsOpenButton.setAttribute("aria-expanded", String(open));
+}
+
+/** 閉じたあとの後始末。どの閉じ方でも呼ぶ（2 回呼ばれても安全） */
+function afterSettingsClosed() {
+  setExpanded(false);
+  // フォールバック配置の位置を残さない（次に全画面で開いたときにずれないように）
+  settingsDialog.style.removeProperty("top");
+  settingsDialog.style.removeProperty("right");
+  // 外側の別のボタンを押して閉じたときはそちらのフォーカスを奪わない
+  const active = document.activeElement;
+  if (!active || active === document.body || settingsDialog.contains(active)) settingsOpenButton.focus();
+}
+
+function closeSettings() {
+  const wasOpen = settingsDialog.open || popoverOpen();
+  if (settingsDialog.open) settingsDialog.close();
+  if (popoverOpen()) settingsDialog.hidePopover();
+  // toggle / close イベントは後から届くので、ここでも状態を戻しておく
+  if (wasOpen) afterSettingsClosed();
+}
+
+/** 画面幅に合わせて開き方を決める。開いたまま境界をまたいだら閉じる */
+function syncSettingsMode() {
+  closeSettings();
+  if (usePopover()) {
+    // popovertarget なら設定ボタン自身のクリックで「閉じてすぐ開く」にならない
+    settingsDialog.setAttribute("popover", "auto");
+    settingsOpenButton.setAttribute("popovertarget", "settings");
+  } else {
+    settingsDialog.removeAttribute("popover");
+    settingsOpenButton.removeAttribute("popovertarget");
+  }
+}
+
+/** アンカー配置が使えないブラウザでは、設定ボタンの下・右寄せに置く */
+function positionPopover() {
+  if (anchorSupported || !popoverOpen()) return;
+  const rect = settingsOpenButton.getBoundingClientRect();
+  const right = document.documentElement.clientWidth - rect.right;
+  settingsDialog.style.top = `${Math.round(rect.bottom + 12)}px`;
+  settingsDialog.style.right = `${Math.max(16, Math.round(right))}px`;
+}
+
+settingsOpenButton.addEventListener("click", () => {
+  if (usePopover()) return; // popovertarget が開閉する
+  settingsDialog.showModal();
+  setExpanded(true);
+});
+document.getElementById("settings-close").addEventListener("click", () => closeSettings());
+// モーダルの終了（閉じるボタン・Esc）
+settingsDialog.addEventListener("close", afterSettingsClosed);
+// ポップオーバーの開閉（Esc・外側クリックでも閉じる）。モードが切り替わった後に届いても正しく動く
+settingsDialog.addEventListener("toggle", (ev) => {
+  if (ev.newState !== "open") {
+    afterSettingsClosed();
+    return;
+  }
+  setExpanded(true);
+  if (popoverOpen()) {
+    positionPopover();
+    participantUrlInput.focus();
+  }
+});
+wideScreen.addEventListener("change", syncSettingsMode);
+window.addEventListener("resize", positionPopover);
+window.addEventListener("scroll", positionPopover, { passive: true });
+syncSettingsMode();
 
 const roomId = roomIdFromPath();
 // トークンは URL フラグメントにある（サーバーには届かない）。不正なエスケープは無効扱い
@@ -42,7 +121,7 @@ const STATUS_LABEL = { open: "受付中", published: "公開済み" };
 function focusedButtonSelector() {
   const a = document.activeElement;
   if (!(a instanceof HTMLElement)) return null;
-  if (a.dataset.round) return `#round-nav [data-round="${CSS.escape(a.dataset.round)}"]`;
+  if (a.dataset.round) return `#app [data-round="${CSS.escape(a.dataset.round)}"]`;
   if (a.dataset.seq && a.dataset.mark) {
     return `#app [data-seq="${CSS.escape(a.dataset.seq)}"][data-mark="${CSS.escape(a.dataset.mark)}"]`;
   }
@@ -53,12 +132,10 @@ function render() {
   const refocus = focusedButtonSelector();
   if (fatal) {
     replaceChildren(app, el("p", { className: "error section", text: fatal }));
-    replaceChildren(roundNav);
     return;
   }
   if (!state) {
     replaceChildren(app, el("p", { className: "section", text: "接続中…" }));
-    replaceChildren(roundNav);
     return;
   }
 
@@ -112,22 +189,25 @@ function render() {
       ]),
   });
 
-  // 問題切替は左パネル（狭い画面では一覧の上）に置く
-  replaceChildren(roundNav, roundList);
-
   replaceChildren(
     app,
-    el("div", { className: "round-head compact board-head" }, [
-      el("h2", { className: "round-title" }, roundLabel(state.viewRound)),
-      el("span", { className: `badge ${viewStatus}`, text: STATUS_LABEL[viewStatus] }),
-      // 狭い画面では画面下に固定、広い画面では見出しの右上
+    el("div", { className: "board-bar" }, [
+      el("div", { className: "board-bar-main" }, [
+        roundList,
+        el("span", { className: "bar-divider", attrs: { "aria-hidden": "true" } }),
+        el("span", { className: `badge ${viewStatus}`, text: STATUS_LABEL[viewStatus] }),
+      ]),
+      // 狭い画面では画面下に固定、PC ではボードの右上
       el("div", { className: "action-bar", attrs: { role: "group", "aria-label": "問題の操作" } }, [
         publishButton,
         nextButton,
       ]),
     ]),
     el("div", { className: "list-bar" }, [
-      el("h3", { text: "回答一覧（サーバー到着順）" }),
+      el("div", { className: "list-title" }, [
+        el("h2", { className: "round-title desk-visible" }, roundLabel(state.viewRound)),
+        el("h3", { text: "回答一覧（サーバー到着順）" }),
+      ]),
       el("span", { className: "count" }, ["回答数: ", el("span", { className: "num", text: viewing?.answerCount ?? 0 })]),
     ]),
     el("div", { className: "list-head judge", attrs: { "aria-hidden": "true" } }, [
@@ -210,9 +290,9 @@ if (!roomId) {
   // QR には参加者 URL だけを載せる（管理者トークン・フラグメントは入れない）
   try {
     qrSlot.replaceChildren(qrBlock(participantUrl, roomId));
-    qrDetails.hidden = false;
+    qrSection.hidden = false;
   } catch {
-    qrDetails.hidden = true;
+    qrSection.hidden = true;
   }
   conn = createConnection(roomId, {
     onOpen(sendFn) {

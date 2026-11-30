@@ -18,17 +18,25 @@ export function replaceChildren(parent, ...children) {
   parent.replaceChildren(...children.filter(Boolean));
 }
 
+/** コピー結果を表示中のボタン → { 元の子要素, 戻すタイマー } */
+const copyFeedback = new WeakMap();
+
 /** クリップボードにコピーし、ボタンの表示で結果を知らせる */
 export async function copyText(text, button) {
-  const label = button.textContent;
+  // 表示中に再度押されたら、元の表示（アイコン付きでも）を保ったままタイマーだけ延ばす
+  let feedback = copyFeedback.get(button);
+  if (feedback) clearTimeout(feedback.timer);
+  else feedback = { original: [...button.childNodes], timer: 0 };
+  copyFeedback.set(button, feedback);
   try {
     await navigator.clipboard.writeText(text);
     button.textContent = "コピーしました";
   } catch {
     button.textContent = "コピーできませんでした";
   }
-  setTimeout(() => {
-    button.textContent = label;
+  feedback.timer = setTimeout(() => {
+    button.replaceChildren(...feedback.original);
+    copyFeedback.delete(button);
   }, 1500);
 }
 

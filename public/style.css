@@ -78,7 +78,8 @@ p { margin: 0; }
 
 /* 画面幅で出し分ける見出し・ラベル */
 .desk-only { display: none; }
-.desk-label {
+/* 狭い画面では読み上げ専用、PC では表示する見出し */
+.desk-visible {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -325,27 +326,6 @@ main > .error,
 }
 .qr-status { min-height: 1.6em; color: var(--muted); text-align: center; }
 
-.qr-details > summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  font-weight: 700;
-  cursor: pointer;
-  list-style: none;
-}
-.qr-details > summary::-webkit-details-marker { display: none; }
-.qr-details > summary::before {
-  content: "";
-  width: 10px;
-  height: 10px;
-  border-right: 2px solid var(--ink);
-  border-bottom: 2px solid var(--ink);
-  transform: rotate(-45deg);
-}
-.qr-details[open] > summary::before { transform: rotate(45deg); }
-.qr-details .qr { padding: 4px 0 8px; }
-
 /* ------------------------------------------------------------------
  * 参加者: 問題番号・回答
  * ------------------------------------------------------------------ */
@@ -493,8 +473,11 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   align-items: baseline;
   justify-content: space-between;
   gap: 4px 8px;
-  padding: 12px 0 8px;
+  margin: 0 -16px;
+  padding: 4px 16px 10px;
+  border-bottom: 2px solid var(--ink);
 }
+.list-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 28px; }
 .list-bar h3 { font-size: 18px; }
 .list-bar .count { white-space: nowrap; }
 
@@ -519,34 +502,14 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
  * 管理者画面
  * ------------------------------------------------------------------ */
 
-.room-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px var(--gx);
-  border-bottom: 2px solid var(--ink);
-}
-.panel-block { display: flex; flex-direction: column; gap: 8px; }
-.room-panel .copy-row button { min-height: 48px; }
+.header-actions { margin-left: auto; }
+.icon-button.settings-button { width: 44px; height: 44px; }
 
-.setting-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
-.select-wrap { position: relative; flex-shrink: 0; width: 128px; }
-.select-wrap select {
-  height: 48px;
-  padding: 0 36px 0 12px;
-  font-weight: 700;
-  appearance: none;
-  -webkit-appearance: none;
-}
-.select-wrap svg {
-  position: absolute;
-  top: 50%;
-  right: 13px;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.round-nav-block { padding-top: 4px; }
+/* 問題切替・状態バッジ・公開 / 次の問題 */
+.board-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; }
+.board-bar-main { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px; }
+.board-bar-main .badge { margin-left: auto; }
+.bar-divider { display: none; }
 .round-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .round { padding: 0 10px; }
 .round.selected { background: var(--ink); color: var(--surface); }
@@ -566,6 +529,76 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   background: var(--surface);
 }
 .action-bar button { min-height: 52px; padding: 0 8px; letter-spacing: 0.04em; }
+
+/* ルーム設定: 狭い画面では全画面ダイアログ、PC ではポップオーバー（同じ要素） */
+.settings {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--paper);
+  color: var(--ink);
+  overflow: visible;
+}
+.settings[open],
+.settings:popover-open { display: flex; flex-direction: column; }
+.settings::backdrop { background: rgb(26 26 26 / 0.4); }
+.settings-top {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 var(--gx);
+  border-bottom: 2px solid var(--ink);
+}
+.settings-top h2 { font-size: 20px; letter-spacing: 0.04em; }
+.settings-close { width: 44px; height: 44px; }
+.settings-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px var(--gx);
+  border-bottom: 2px solid var(--ink);
+}
+.settings-section:last-child { border-bottom: 0; }
+.settings-section h3 { font-size: 18px; }
+.copy-url { align-self: stretch; min-height: 48px; margin-top: 2px; }
+.hint-text { color: var(--muted); line-height: 1.5; }
+
+.settings .qr {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: start;
+  gap: 0 12px;
+}
+.settings .qr-actions { flex-direction: column; }
+/* 結果メッセージがないときは場所を取らない（読み上げ用の領域は残す） */
+.settings .qr-status { grid-column: 1 / -1; min-height: 0; text-align: left; }
+.settings .qr-status:not(:empty) { margin-top: 12px; }
+
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.select-wrap { position: relative; flex-shrink: 0; width: 128px; }
+.select-wrap select {
+  height: 48px;
+  padding: 0 36px 0 12px;
+  font-weight: 700;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.select-wrap svg {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
 
 /* ==================================================================
  * PC（min-width: 960px）: 参加者・トップページ
@@ -734,10 +767,10 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
 }
 
 /* ==================================================================
- * PC（min-width: 1200px）: 管理者 2 カラム（左にルーム設定、右に回答ボード）
+ * PC（min-width: 960px）: 管理者（全幅の回答ボード + ルーム設定ポップオーバー）
  * ================================================================== */
 
-@media (min-width: 1200px) {
+@media (min-width: 960px) {
   body.admin { --wrap: 1280px; --gx-head: max(40px, calc((100% - var(--wrap)) / 2)); }
   body.admin .site-header { min-height: 68px; padding-inline: var(--gx-head); }
   body.admin .brand { gap: 10px; }
@@ -746,60 +779,33 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   body.admin .status { padding-inline: var(--gx-head); }
   body.admin .desk-only { display: revert; }
   body.admin .mob-only { display: none; }
+  body.admin .desk-visible { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
   body.admin .badge { min-height: 40px; padding: 0 14px; }
+  body.admin .badge.open::before { width: 10px; height: 10px; }
+  .icon-button.settings-button { width: 48px; height: 48px; }
 
-  .admin-layout {
-    display: grid;
-    grid-template-columns: 360px minmax(0, 1fr);
-    align-items: start;
-    gap: 32px;
-    max-width: 1360px;
-    margin: 0 auto;
-    padding: 28px 40px 48px;
-  }
-  .room-panel {
-    gap: 0;
-    padding: 0;
-    border: 2px solid var(--ink);
-    border-radius: 6px;
-    background: var(--surface);
-  }
-  .panel-block { padding: 18px 20px; }
-  .panel-block:first-child { gap: 8px; padding: 20px 20px 24px; }
-  .panel-block + .panel-block { border-top: 1px solid var(--rule); }
-  .desk-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
-  .round-nav-block { gap: 10px; padding-bottom: 22px; }
-  .round-nav-block h2 { font-size: 18px; }
+  body.admin main { max-width: 1360px; margin: 0 auto; padding: 24px 40px 48px; }
+
+  .board-bar { justify-content: space-between; gap: 16px 24px; padding: 0 0 20px; border-bottom: 2px solid var(--ink); }
+  .board-bar-main { flex: 0 1 auto; gap: 12px 20px; }
+  .board-bar-main .badge { margin-left: 0; }
+  .bar-divider { display: block; width: 2px; height: 40px; background: var(--rule); }
   .round-list { gap: 8px; }
   .round { min-height: 48px; padding: 0 14px; }
-  .qr-details > summary { display: none; }
-  .qr-details .qr { padding: 8px 0 0; }
-
-  body.admin main { max-width: none; margin: 0; padding: 0; }
-  .round-head.board-head {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    align-items: flex-end;
-    gap: 16px 24px;
-    margin: 0;
-    padding: 0 0 20px;
-  }
-  .board-head .round-title { gap: 6px; font-size: 28px; }
-  .board-head .round-title .num { font-size: 112px; }
-  .board-head .badge.open::before { width: 10px; height: 10px; }
-  .board-head .action-bar {
+  .action-bar {
     position: static;
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
-    margin-left: auto;
     padding: 0;
     border: 0;
     background: none;
   }
-  .board-head .action-bar button { min-height: 60px; padding: 0 28px; font-size: 20px; }
+  .action-bar button { min-height: 60px; padding: 0 28px; font-size: 20px; }
 
-  .list-bar { gap: 8px 16px; padding: 18px 0 10px; }
+  .list-bar { gap: 8px 24px; margin: 0; padding: 28px 0 14px; border-bottom: 0; }
+  .list-title .round-title { gap: 6px; font-size: 28px; }
+  .list-title .round-title .num { font-size: 112px; line-height: 0.8; letter-spacing: -0.04em; }
   .list-bar h3 { font-size: 20px; }
   .list-bar .count { font-size: 22px; }
 
@@ -820,4 +826,48 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   .mark-actions { gap: 8px; }
   .mark-button { width: 52px; height: 52px; }
   .mark-button.clear { min-width: 84px; padding: 0 12px; }
+
+  /* ルーム設定のポップオーバー（設定ボタンの下・右寄せ、キャレット付き） */
+  .settings:popover-open {
+    position: fixed;
+    inset: auto;
+    width: 400px;
+    max-width: calc(100vw - 32px);
+    height: auto;
+    max-height: calc(100vh - 100px);
+    border: 2px solid var(--ink);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .settings:popover-open::before {
+    content: "";
+    position: absolute;
+    top: -9px;
+    right: 15px;
+    width: 14px;
+    height: 14px;
+    border-top: 2px solid var(--ink);
+    border-left: 2px solid var(--ink);
+    background: var(--surface);
+    transform: rotate(45deg);
+  }
+  .settings:popover-open .settings-top { min-height: 0; padding: 16px 20px 14px; }
+  .settings:popover-open .settings-close { display: none; }
+  .settings:popover-open .settings-body { border-radius: 0 0 6px 6px; }
+  .settings:popover-open .settings-section { padding: 16px 20px 18px; border-bottom: 0; }
+  .settings:popover-open .settings-section + .settings-section { border-top: 1px solid var(--rule); }
+  .settings:popover-open .qr { justify-content: start; }
+}
+
+/* CSS アンカー配置が使えるときは設定ボタンに追従させる（使えないときは admin.js が位置を決める） */
+@supports (anchor-name: --settings) {
+  .settings-button { anchor-name: --settings; }
+  @media (min-width: 960px) {
+    .settings:popover-open {
+      position-anchor: --settings;
+      top: calc(anchor(bottom) + 12px);
+      right: max(16px, anchor(right));
+    }
+  }
 }

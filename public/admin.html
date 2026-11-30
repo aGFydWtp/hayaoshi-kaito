@@ -14,38 +14,50 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <h1>早押し回答（管理者）</h1>
     </div>
+    <button id="settings-open" class="icon-button settings-button" type="button" aria-label="ルーム設定" title="ルーム設定" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings">
+      <svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-width="3.5" d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5M5.3 5.3l2.5 2.5M16.2 16.2l2.5 2.5M18.7 5.3l-2.5 2.5M7.8 16.2l-2.5 2.5"/><circle cx="12" cy="12" r="6" stroke-width="2"/><circle cx="12" cy="12" r="2.5" stroke-width="2"/></svg>
+    </button>
   </header>
+
+  <!-- ルーム設定: 狭い画面では全画面のモーダルダイアログ、PC ではポップオーバー（admin.js が切り替える） -->
+  <dialog id="settings" class="settings" aria-labelledby="settings-title">
+    <div class="settings-top">
+      <h2 id="settings-title">ルーム設定</h2>
+      <button id="settings-close" class="icon-button settings-close" type="button" aria-label="閉じる" title="閉じる">
+        <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M5 5l12 12M17 5L5 17"/></svg>
+      </button>
+    </div>
+    <div class="settings-body">
+      <section class="settings-section">
+        <label for="participant-url">参加者 URL</label>
+        <textarea id="participant-url" class="input-url" rows="2" readonly spellcheck="false"></textarea>
+        <button id="copy-participant" class="copy-url" type="button">
+          <svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="7" width="12" height="12" rx="1"/><path d="M15 7V3H3v12h4"/></svg>
+          URL をコピー
+        </button>
+      </section>
+      <section id="qr-section" class="settings-section" aria-labelledby="qr-heading" hidden>
+        <h3 id="qr-heading">QRコード</h3>
+        <div id="qr-slot"></div>
+      </section>
+      <section class="settings-section">
+        <div class="setting-row">
+          <label for="allow-resubmit">回答の送り直し</label>
+          <div class="select-wrap">
+            <select id="allow-resubmit" aria-describedby="resubmit-hint">
+              <option value="0">不許可</option>
+              <option value="1">許可</option>
+            </select>
+            <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4l4 4 4-4"/></svg>
+          </div>
+        </div>
+        <p id="resubmit-hint" class="hint-text">許可すると、送り直した回答は最後尾に並びます</p>
+      </section>
+    </div>
+  </dialog>
+
   <div id="status" class="status" role="status" hidden></div>
-  <div class="admin-layout">
-    <aside class="room-panel" aria-label="ルーム設定">
-      <div class="panel-block">
-        <label for="participant-url" class="desk-label">参加者 URL</label>
-        <div class="copy-row">
-          <textarea id="participant-url" class="input-url" rows="2" readonly spellcheck="false"></textarea>
-          <button id="copy-participant" type="button">URL をコピー</button>
-        </div>
-        <details id="qr-details" class="qr-details" hidden>
-          <summary>参加者用 QR コード</summary>
-          <div id="qr-slot"></div>
-        </details>
-      </div>
-      <div class="panel-block setting-row">
-        <label for="allow-resubmit">回答の送り直し</label>
-        <div class="select-wrap">
-          <select id="allow-resubmit">
-            <option value="0">不許可</option>
-            <option value="1">許可</option>
-          </select>
-          <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4l4 4 4-4"/></svg>
-        </div>
-      </div>
-      <div class="panel-block round-nav-block">
-        <h2 class="desk-only">問題切替</h2>
-        <div id="round-nav"></div>
-      </div>
-    </aside>
-    <main id="app" class="board"><p class="section">接続中…</p></main>
-  </div>
+  <main id="app" class="board"><p class="section">接続中…</p></main>
   <script type="module" src="/admin.js"></script>
 </body>
 </html>
