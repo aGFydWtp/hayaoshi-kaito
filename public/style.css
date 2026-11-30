@@ -1,0 +1,151 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f5;
+  --fg: #1d1d1b;
+  --muted: #6b6b66;
+  --panel: #ffffff;
+  --border: #d9d9d4;
+  --accent: #1f5fbf;
+  --accent-fg: #ffffff;
+  --mine: #fff4c2;
+  --error: #b3261e;
+  --correct: #1b7f3b;
+  --wrong: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615;
+    --fg: #ececea;
+    --muted: #a3a39e;
+    --panel: #22221f;
+    --border: #3a3a36;
+    --accent: #6ea0f0;
+    --accent-fg: #0d0d0c;
+    --mine: #4a3f12;
+    --error: #f2847b;
+    --correct: #6fd08f;
+    --wrong: #f2847b;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  line-height: 1.6;
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.site-header h1 { font-size: 1.15rem; margin: 0; }
+
+main { max-width: 860px; margin: 0 auto; padding: 16px; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+}
+#rename-form { max-width: 860px; margin: 12px auto; }
+
+label { display: block; font-weight: 600; margin-bottom: 4px; }
+.toggle { display: flex; align-items: center; gap: 8px; margin: 0; }
+
+input[type="text"], select {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  min-width: 0;
+}
+
+.copy-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.copy-row input { flex: 1 1 220px; }
+
+button, .button-link {
+  font: inherit;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.primary, .button-link { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+
+.field { margin: 12px 0; }
+.warning { font-weight: 700; color: var(--error); }
+.error { color: var(--error); }
+.hint { color: var(--muted); font-size: 0.9rem; }
+.status { text-align: center; padding: 6px; background: var(--mine); }
+
+.done { font-weight: 700; }
+.my-answer {
+  font-size: 1.2rem;
+  padding: 8px 12px;
+  border-left: 4px solid var(--accent);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.me { display: flex; align-items: center; gap: 8px; }
+#me-name { font-weight: 700; overflow-wrap: anywhere; }
+
+.round-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.round.selected { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.view-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.view-header h2 { margin: 0; }
+
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+}
+.badge.open { background: var(--correct); color: var(--bg); border-color: var(--correct); }
+.badge.published { background: var(--muted); color: var(--bg); border-color: var(--muted); }
+
+table.answers { width: 100%; border-collapse: collapse; }
+table.answers th, table.answers td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+table.answers td.answer { overflow-wrap: anywhere; }
+table.answers td.name { min-width: 8em; overflow-wrap: anywhere; }
+table.answers td.rank { width: 3.5em; font-variant-numeric: tabular-nums; }
+table.answers tr.mine { background: var(--mine); }
+td.mark { font-weight: 700; font-size: 1.1rem; width: 3em; }
+td.mark-correct { color: var(--correct); }
+td.mark-wrong { color: var(--wrong); }
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-scroll table.answers { min-width: 480px; }
+.mark-actions { white-space: nowrap; }
+.mark-button { padding: 4px 10px; min-width: 44px; min-height: 44px; }
+.mark-button.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+
+@media (max-width: 560px) {
+  .mark-button { padding: 4px 8px; }
+}

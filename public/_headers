@@ -1,0 +1,5 @@
+# 静的アセットを直接配信するときのセキュリティヘッダ。
+# Worker が返す応答（/api/*・/r/*）には _headers が適用されないため src/index.ts で付ける。
+/*
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: default-src 'self'; connect-src 'self'

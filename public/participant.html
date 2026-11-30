@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>早押し回答 - 参加者</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1>早押し回答</h1>
+    <div id="me" class="me" hidden>
+      <span id="me-name"></span>
+      <button id="rename-open" type="button">名前を変更</button>
+    </div>
+  </header>
+  <div id="status" class="status" role="status" hidden></div>
+  <form id="rename-form" class="panel" hidden>
+    <label for="rename-input">新しい名前（20 文字以内）</label>
+    <div class="copy-row">
+      <input id="rename-input" type="text" maxlength="40" autocomplete="off">
+      <button type="submit" class="primary">変更</button>
+      <button type="button" id="rename-cancel">やめる</button>
+    </div>
+    <p id="rename-error" class="error" role="alert" hidden></p>
+  </form>
+  <main id="app"><p>接続中…</p></main>
+  <script type="module" src="/participant.js"></script>
+</body>
+</html>

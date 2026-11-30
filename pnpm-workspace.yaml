@@ -1,0 +1,4 @@
+# pnpm v11 以降は onlyBuiltDependencies が廃止され allowBuilds に置き換わった
+allowBuilds:
+  esbuild: true
+  workerd: true
