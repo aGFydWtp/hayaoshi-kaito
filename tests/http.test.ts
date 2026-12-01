@@ -35,7 +35,8 @@ describe("HTTP エンドポイント", () => {
     expect(await p.text()).toMatch(/src="\/assets\/participant-[^"]+\.js"/);
     const a = await exports.default.fetch(`http://example.com/r/${roomId}/admin`);
     expect(a.status).toBe(200);
-    expect(await a.text()).toContain("/admin.js");
+    // 主催者画面も Vite でビルドした JS（ハッシュ付き）を読み込む
+    expect(await a.text()).toMatch(/src="\/assets\/admin-[^"]+\.js"/);
   });
 
   it("Worker の応答に Referrer-Policy と CSP を付ける", async () => {

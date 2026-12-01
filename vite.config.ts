@@ -10,6 +10,7 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const PAGES = {
   "index.html": { script: here("./client/top/prerender.tsx"), mount: '<main id="app" class="top-main"></main>' },
   "participant.html": { script: here("./client/participant/prerender.tsx"), mount: '<div id="root"></div>' },
+  "admin.html": { script: here("./client/admin/prerender.tsx"), mount: '<div id="root"></div>' },
 } as const;
 type PageName = keyof typeof PAGES;
 
@@ -72,8 +73,8 @@ function prerenderPages(): Plugin {
   };
 }
 
-// トップ画面（index.html → client/top/）と参加者画面（participant.html → client/participant/）を Vite でビルドする。
-// 主催者画面（public/ の HTML・JS）は publicDir としてそのままコピーし、書き換えない。
+// トップ画面（index.html → client/top/）・参加者画面（participant.html → client/participant/）・
+// 主催者画面（admin.html → client/admin/）を Vite でビルドする。public/ は publicDir としてそのままコピーする。
 // Worker（src/index.ts）は @cloudflare/vite-plugin がビルドし、dist/ に wrangler.json を書き出す。
 export default defineConfig({
   oxc: { jsx: JSX },

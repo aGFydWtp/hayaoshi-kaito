@@ -1,4 +1,4 @@
-// 参加者 URL の QR コードを canvas に描く（public/qr.js の描画部分を TypeScript にしたもの）。
+// 参加者 URL の QR コードを canvas に描く（トップ画面の作成結果と主催者画面のルーム設定で使う）。
 // 主催者トークンや URL フラグメントは絶対に渡さないこと（参加者 URL だけを載せる）。
 import qrcode from "qrcode-generator";
 

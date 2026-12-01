@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CopyIcon, DownloadIcon } from "../lib/icons";
-import { CSS_SIZE, draw, EXPORT_MODULE_PX, encode, moduleCount, toPngBlob } from "../lib/qr";
+import { CopyIcon, DownloadIcon } from "./icons";
+import { CSS_SIZE, draw, EXPORT_MODULE_PX, encode, moduleCount, toPngBlob } from "./qr";
 
 const FALLBACK_MESSAGE = "この端末では画像をコピーできませんでした。保存ボタンで画像を保存してください";
 
@@ -9,10 +9,12 @@ interface Props {
   url: string;
   /** 保存ファイル名に使う */
   roomId: string;
+  /** QR を描けなかったとき（何も表示しない） */
+  onFailed?: () => void;
 }
 
-/** QR コードと「QRコードをコピー」「QRコードを保存」ボタン（public/qr.js の qrBlock と同じ表示） */
-export function QrBlock({ url, roomId }: Props) {
+/** QR コードと「QRコードをコピー」「QRコードを保存」ボタン（トップ画面と主催者画面で共有する） */
+export function QrBlock({ url, roomId, onFailed }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const exportCanvas = useRef<HTMLCanvasElement | null>(null);
   const [status, setStatus] = useState("");
@@ -34,11 +36,16 @@ export function QrBlock({ url, roomId }: Props) {
 
   useLayoutEffect(() => {
     exportCanvas.current = null;
-    if (!qr || !canvasRef.current) return;
+    if (!qr) {
+      onFailed?.();
+      return;
+    }
+    if (!canvasRef.current) return;
     try {
       draw(canvasRef.current, qr, modulePx);
     } catch {
       setFailed(true);
+      onFailed?.();
     }
   }, [qr, modulePx]);
 

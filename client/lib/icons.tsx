@@ -48,6 +48,33 @@ export function MaruIcon() {
   );
 }
 
+/** 判定ボタンの ○（22px） */
+export function MaruSmallIcon() {
+  return (
+    <SvgIcon size={22} strokeWidth="3">
+      <circle cx="11" cy="11" r="7.5" />
+    </SvgIcon>
+  );
+}
+
+/** 判定ボタンの ×（22px） */
+export function BatsuSmallIcon() {
+  return (
+    <SvgIcon size={22} strokeWidth="3" square>
+      <path d="M5 5l12 12M17 5L5 17" />
+    </SvgIcon>
+  );
+}
+
+/** 問題切替の ▾（16px。PC では CSS で大きくする） */
+export function ChevronIcon() {
+  return (
+    <SvgIcon size={16} strokeWidth="2.25" square>
+      <path d="M3.5 6l4.5 4.5L12.5 6" />
+    </SvgIcon>
+  );
+}
+
 /** 一覧の ×（28px） */
 export function BatsuIcon() {
   return (

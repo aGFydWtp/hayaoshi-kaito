@@ -1,0 +1,131 @@
+// 主催者画面の状態と、サーバーとのやり取りの手順（移行前の public/admin.js の状態管理をそのまま移したもの）。
+// 画面（Preact）からは独立させ、変化したら onChange で知らせる
+import type { AdminServerMessage, AdminState, Mark } from "../../src/shared/protocol";
+import type { Send } from "../lib/connection";
+
+/** 問題切替で選んだ問題の応答を待つ時間。過ぎたら表示中の問題に戻す */
+const PENDING_VIEW_TIMEOUT_MS = 3000;
+
+export class AdminSession {
+  state: AdminState | null = null;
+  /** 再接続しない切断時・URL が使えないときのメッセージ */
+  fatal: string | null = null;
+  notice: string | null = null;
+  /** 接続済みかつ state を受け取った（切断中・再接続中は操作させない） */
+  connected = false;
+  /** 接続状態の表示（null なら出さない） */
+  status: string | null = null;
+  /**
+   * 問題切替で選んだがまだ state で確定していない問題。この間に別の理由（回答の到着など）で
+   * 届いた state でセレクトを元の問題へ戻さない。確定・送信失敗・一定時間で解除する
+   */
+  pendingViewRound: number | null = null;
+  private pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  private send: Send = () => false;
+
+  constructor(private readonly onChange: () => void) {}
+
+  attach(send: Send): void {
+    this.send = send;
+  }
+
+  // ------------------------------------------------------------------
+  // 接続から
+  // ------------------------------------------------------------------
+
+  onOpen(adminToken: string, send: Send): void {
+    send({ type: "hello", role: "admin", adminToken });
+  }
+
+  onMessage(msg: AdminServerMessage): void {
+    if (msg.type === "state") {
+      this.state = msg;
+      this.connected = true;
+      this.notice = null;
+      if (this.pendingViewRound === msg.viewRound) this.clearPendingViewRound();
+    } else if (msg.type === "error") {
+      this.notice = msg.message || "エラーが発生しました";
+    } else {
+      return;
+    }
+    this.onChange();
+  }
+
+  onStatus(text: string | null): void {
+    this.status = text;
+    // 切断中・接続中は設定と問題の操作をさせない
+    if (text) {
+      this.connected = false;
+      this.clearPendingViewRound();
+    }
+    this.onChange();
+  }
+
+  onFatal(text: string): void {
+    this.fatal = text;
+    this.connected = false;
+    this.status = null;
+    this.onChange();
+  }
+
+  setFatal(text: string): void {
+    this.fatal = text;
+    this.onChange();
+  }
+
+  // ------------------------------------------------------------------
+  // 画面から
+  // ------------------------------------------------------------------
+
+  private clearPendingViewRound(): void {
+    this.pendingViewRound = null;
+    if (this.pendingTimer !== null) clearTimeout(this.pendingTimer);
+    this.pendingTimer = null;
+  }
+
+  /** 問題切替。送れなかったときは表示中の問題に戻す */
+  selectRound(round: number): void {
+    this.clearPendingViewRound();
+    if (!this.send({ type: "get_round", round })) {
+      this.onChange();
+      return;
+    }
+    this.pendingViewRound = round;
+    // 応答が届かないまま残らないよう、一定時間で解除して表示中の問題に合わせる
+    this.pendingTimer = setTimeout(() => {
+      this.clearPendingViewRound();
+      this.onChange();
+    }, PENDING_VIEW_TIMEOUT_MS);
+    this.onChange();
+  }
+
+  /** いま選択している問題（応答待ちならその問題） */
+  get selectedRound(): number | null {
+    return this.pendingViewRound ?? this.state?.viewRound ?? null;
+  }
+
+  publish(): void {
+    const state = this.state;
+    if (!state) return;
+    const ok = confirm(`第${state.currentRound}問の回答を参加者に公開し、受付を終了します。よろしいですか？`);
+    if (ok) this.send({ type: "publish", round: state.currentRound });
+  }
+
+  nextQuestion(): void {
+    if (!this.state) return;
+    this.send({ type: "next_question", fromRound: this.state.currentRound });
+  }
+
+  setMark(seq: number, mark: Mark): void {
+    this.send({ type: "set_mark", seq, mark });
+  }
+
+  /** 送り直しの設定。送れなかったときは表示をサーバーの値に戻す（state 受信で確定する） */
+  setAllowResubmit(allow: boolean): void {
+    if (!this.send({ type: "set_settings", allowResubmit: allow })) this.onChange();
+  }
+
+  dispose(): void {
+    this.clearPendingViewRound();
+  }
+}

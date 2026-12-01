@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { ArrowIcon } from "../lib/icons";
+import { QrBlock } from "../lib/QrBlock";
 import { useCopyStatus } from "../lib/useCopyStatus";
-import { QrBlock } from "./QrBlock";
 
 export interface CreatedRoom {
   roomId: string;
