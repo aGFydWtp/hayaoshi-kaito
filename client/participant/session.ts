@@ -1,0 +1,215 @@
+// 参加者画面の状態と、サーバーとのやり取りの手順（public/participant.js の状態管理をそのまま移したもの）。
+// 画面（Preact）からは独立させ、変化したら onChange で知らせる
+import type { AckMessage, ErrorMessage, ParticipantServerMessage, ParticipantState } from "../../src/shared/protocol";
+import type { Send } from "../lib/connection";
+
+export interface Pending {
+  round: number;
+  answer: string;
+  submitId: string;
+}
+
+export type ViewName = "fatal" | "connecting" | "pending" | "name" | "results" | "submitted" | "answer";
+
+function uuid(): string {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = ((b[6] ?? 0) & 0x0f) | 0x40;
+  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** clientId はルームごとに localStorage に保存する（FR-7） */
+export function loadClientId(roomId: string): string {
+  const key = `hayaoshi:clientId:${roomId}`;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved) return saved;
+    const id = uuid();
+    localStorage.setItem(key, id);
+    return id;
+  } catch {
+    return uuid();
+  }
+}
+
+export class ParticipantSession {
+  /** サーバーから受け取った最新の state */
+  state: ParticipantState | null = null;
+  /** 再接続しない切断時のメッセージ */
+  fatal: string | null = null;
+  /** 「修正」中 */
+  editing = false;
+  /** 送信中の回答 */
+  pending: Pending | null = null;
+  /** 画面に出すエラーメッセージ */
+  notice: string | null = null;
+  /** 送信に失敗した回答（入力欄に戻す） */
+  draft: string | null = null;
+  /** 名前の変更の欄を開いているか・その欄のエラー */
+  renameOpen = false;
+  renameError: string | null = null;
+  /** 接続状態の表示（null なら出さない） */
+  status: string | null = null;
+  /** 再接続後、最初の state で送信中の回答を再送する */
+  private resendOnState = false;
+  private send: Send = () => false;
+
+  constructor(private readonly onChange: () => void) {}
+
+  /** 接続を使う関数を渡す（useRoomConnection の send） */
+  attach(send: Send): void {
+    this.send = send;
+  }
+
+  // ------------------------------------------------------------------
+  // 接続から
+  // ------------------------------------------------------------------
+
+  onOpen(clientId: string, send: Send): void {
+    this.resendOnState = true;
+    send({ type: "hello", role: "participant", clientId });
+  }
+
+  onMessage(msg: ParticipantServerMessage): void {
+    if (msg.type === "state") this.onState(msg);
+    else if (msg.type === "ack") this.onAck(msg);
+    else if (msg.type === "error") this.onError(msg);
+  }
+
+  onStatus(text: string | null): void {
+    this.status = text;
+    this.onChange();
+  }
+
+  onFatal(text: string): void {
+    this.fatal = text;
+    this.status = null;
+    this.onChange();
+  }
+
+  /** roomId が読めないとき */
+  setFatal(text: string): void {
+    this.fatal = text;
+    this.onChange();
+  }
+
+  private onState(next: ParticipantState): void {
+    const roundChanged = !this.state || this.state.question.round !== next.question.round;
+    this.state = next;
+    if (roundChanged) {
+      this.editing = false;
+      this.notice = null;
+      this.draft = null;
+    }
+    if (this.pending && this.pending.round !== next.question.round) this.pending = null;
+    // 送信中の回答が受理済みなら（ack より先に state が届いた場合も）送信完了として扱う
+    if (this.pending && next.myAnswer && next.myAnswer.submitId === this.pending.submitId) this.finishSubmit();
+    if (!next.allowResubmit) this.editing = false;
+    if (this.resendOnState) {
+      this.resendOnState = false;
+      // 送信中に切れた回答は同じ submitId で再送する（FR-24）
+      const p = this.pending;
+      if (p) this.send({ type: "submit", round: p.round, answer: p.answer, submitId: p.submitId });
+    }
+    this.onChange();
+  }
+
+  /** 送信完了: state と ack のどちらが先に届いても「送信しました」に戻す */
+  private finishSubmit(): void {
+    this.pending = null;
+    this.editing = false;
+    this.draft = null;
+    this.notice = null;
+  }
+
+  private onAck(msg: AckMessage): void {
+    // 冪等: 先に届いた state で完了済み（pending が null）なら何もしない。
+    // 完了後に「修正」を押していても、遅れた ack で編集を閉じない
+    if (msg.for === "submit" && this.pending && msg.submitId === this.pending.submitId) this.finishSubmit();
+    if (msg.for === "rename") this.renameOpen = false;
+    this.onChange();
+  }
+
+  private onError(msg: ErrorMessage): void {
+    const text = msg.message || "エラーが発生しました";
+    if (this.renameOpen && (msg.code === "name_taken" || msg.code === "invalid_name")) {
+      this.renameError = text;
+      this.onChange();
+      return;
+    }
+    // 送信中の回答へのエラー（理由を問わない）は送信中を解除し、入力欄に回答を戻す
+    if (this.pending) {
+      this.draft = this.pending.answer;
+      this.pending = null;
+    }
+    if (msg.code === "already_submitted") this.editing = false;
+    this.notice = text;
+    this.onChange();
+  }
+
+  // ------------------------------------------------------------------
+  // 画面から
+  // ------------------------------------------------------------------
+
+  join(name: string): void {
+    this.notice = null;
+    this.onChange();
+    this.send({ type: "join", name });
+  }
+
+  submitAnswer(answer: string): void {
+    if (!this.state) return;
+    this.pending = { round: this.state.question.round, answer, submitId: uuid() };
+    this.notice = null;
+    this.send({ type: "submit", round: this.pending.round, answer, submitId: this.pending.submitId });
+    this.onChange();
+  }
+
+  startEdit(): void {
+    this.editing = true;
+    this.notice = null;
+    this.onChange();
+  }
+
+  cancelEdit(): void {
+    this.editing = false;
+    this.onChange();
+  }
+
+  openRename(): void {
+    this.renameOpen = true;
+    this.renameError = null;
+    this.onChange();
+  }
+
+  closeRename(): void {
+    this.renameOpen = false;
+    this.onChange();
+  }
+
+  rename(name: string): void {
+    this.renameError = null;
+    this.onChange();
+    this.send({ type: "rename", name });
+  }
+
+  /** 入力欄に戻らない画面に移るとき、送信に失敗した回答を捨てる。入力欄に戻したら消す */
+  consumeDraft(): string | null {
+    const d = this.draft;
+    this.draft = null;
+    return d;
+  }
+
+  /** いま表示する画面 */
+  get view(): ViewName {
+    if (this.fatal) return "fatal";
+    if (!this.state) return "connecting";
+    if (this.pending) return "pending";
+    if (!this.state.me) return "name";
+    if (this.state.question.status === "published") return "results";
+    if (this.state.myAnswer && !this.editing) return "submitted";
+    return "answer";
+  }
+}

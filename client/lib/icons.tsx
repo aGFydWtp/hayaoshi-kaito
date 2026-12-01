@@ -1,4 +1,61 @@
 // アイコン（インライン SVG。色は currentColor で CSS から決める。public/common.js の icons と同じ形）
+import type { ComponentChildren } from "preact";
+
+/** public/common.js の svgIcon と同じ属性の SVG（size × size、線は currentColor） */
+function SvgIcon(props: { size: number; strokeWidth: string; square?: boolean; children: ComponentChildren }) {
+  return (
+    <svg
+      width={props.size}
+      height={props.size}
+      viewBox={`0 0 ${props.size} ${props.size}`}
+      fill="none"
+      stroke="currentColor"
+      aria-hidden="true"
+      focusable="false"
+      stroke-width={props.strokeWidth}
+      stroke-linecap={props.square ? "square" : undefined}
+    >
+      {props.children}
+    </svg>
+  );
+}
+
+/** 「送信しました」のチェック（大きさは CSS で決める） */
+export function CheckIcon() {
+  return (
+    <SvgIcon size={18} strokeWidth="2.25" square>
+      <path d="M3 9.5l4 4 8-9" />
+    </SvgIcon>
+  );
+}
+
+/** 補足の i（16px） */
+export function InfoIcon() {
+  return (
+    <SvgIcon size={16} strokeWidth="1.5">
+      <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="1" />
+      <path d="M8 7v4.5M8 4.5v.5" />
+    </SvgIcon>
+  );
+}
+
+/** 一覧の ○（28px） */
+export function MaruIcon() {
+  return (
+    <SvgIcon size={28} strokeWidth="3.5">
+      <circle cx="14" cy="14" r="10" />
+    </SvgIcon>
+  );
+}
+
+/** 一覧の ×（28px） */
+export function BatsuIcon() {
+  return (
+    <SvgIcon size={28} strokeWidth="3.5" square>
+      <path d="M7 7l14 14M21 7L7 21" />
+    </SvgIcon>
+  );
+}
 
 /** コピー（22px） */
 export function CopyIcon() {

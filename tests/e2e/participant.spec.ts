@@ -269,7 +269,14 @@ test("送り直しの許可・不許可の切り替えで、修正のボタン�
   await expect(edit).toHaveCount(0);
 });
 
+/**
+ * vite dev（E2E_SERVER=dev）では、接続を受け付けた直後に閉じた WebSocket の切断（4404）が画面に届かない
+ * （@cloudflare/vite-plugin の開発サーバーの中継による。移行前の参加者画面でも同じ。本番相当の wrangler dev では届く）
+ */
+const DEV_DROPS_IMMEDIATE_CLOSE = process.env.E2E_SERVER === "dev";
+
 test("存在しないルームは期限切れの知らせを出し、再接続しない（4404）", async ({ page }) => {
+  test.skip(DEV_DROPS_IMMEDIATE_CLOSE, "vite dev は直後の切断（4404）を中継しない");
   let connections = 0;
   page.on("websocket", () => connections++);
   await page.goto(participantPath("zzzzzzzzzzzz"));
@@ -376,6 +383,7 @@ test("見た目（名前・回答・送信済み・名前の変更・結果・�
   await shot("participant-results.png");
 
   // 期限切れ（4404）は中継しない画面で見る（中継すると、すぐ閉じた接続への送信が Playwright 側の警告になる）
+  if (DEV_DROPS_IMMEDIATE_CLOSE) return;
   const expired = await newDevice(browser, test.info());
   try {
     await expired.page.goto(participantPath("zzzzzzzzzzzz"));

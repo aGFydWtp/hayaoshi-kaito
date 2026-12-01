@@ -1,0 +1,225 @@
+// WebSocket 接続の管理（public/common.js の createConnection を TypeScript にしたもの。主催者画面は当面 common.js を使う）
+import type { ClientMessage, FatalCloseCode } from "../../src/shared/protocol";
+
+/** 自動再接続しない切断コードと表示メッセージ（FR-24） */
+export const FATAL_CLOSE_MESSAGES: Record<FatalCloseCode, string> = {
+  4401: "主催者 URL が無効です",
+  4404: "ルームが存在しないか期限切れです",
+  4408: "別のタブまたは端末で開かれたため、この画面の接続を終了しました",
+  4409: "満員のため接続できません",
+  4410: "ルームが存在しないか期限切れです",
+};
+
+/** ハートビート（src/room.ts の setWebSocketAutoResponse と一致させる） */
+const HEARTBEAT_PING = "ping";
+const HEARTBEAT_PONG = "pong";
+/** 接続中に ping を送る間隔 */
+const PING_INTERVAL_MS = 25000;
+/** ping を送ってから何も届かなければ切れたとみなすまでの時間 */
+const LIVENESS_TIMEOUT_MS = 10000;
+/** 接続を始めてから確立しなければ諦めて再接続するまでの時間 */
+const CONNECT_TIMEOUT_MS = 15000;
+/** 応答がなく切れたとみなしたときに自分で閉じる切断コード（再接続する） */
+const DEAD_CLOSE_CODE = 4000;
+
+export type Send = (data: ClientMessage) => boolean;
+
+export interface ConnectionHandlers<S> {
+  /** 接続できた（または再接続できた）。hello はここで送る */
+  onOpen(send: Send): void;
+  onMessage(msg: S, send: Send): void;
+  /** 接続状態の表示。null なら消す */
+  onStatus?(text: string | null): void;
+  /** 再接続しない切断 */
+  onFatal(text: string): void;
+}
+
+export interface Connection {
+  send: Send;
+  /** 接続を閉じ、タイマーとイベントの登録を外す（再接続しない） */
+  close(): void;
+}
+
+function isFatal(code: number): code is FatalCloseCode {
+  return code in FATAL_CLOSE_MESSAGES;
+}
+
+/**
+ * WebSocket 接続を管理する。切断時は指数バックオフで再接続する。
+ * 接続中は定期的に ping を送り、応答がなければ（半開きの接続）切れたとみなして再接続する。
+ * 画面の復帰（visibilitychange / pageshow）とネットワーク復帰（online）では接続を確かめ直す。
+ */
+export function createConnection<S>(roomId: string, handlers: ConnectionHandlers<S>): Connection {
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+  const url = `${scheme}//${location.host}/api/rooms/${encodeURIComponent(roomId)}/ws`;
+  let ws: WebSocket | null = null; // 現在の接続（切断処理を済ませたら null。古い接続のイベントは無視する）
+  let attempt = 0;
+  let stopped = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null; // 再接続待ちのタイマー（待っていなければ null）
+  let pingTimer: ReturnType<typeof setInterval> | null = null; // ping を送る interval
+  let livenessTimer: ReturnType<typeof setTimeout> | null = null; // 応答待ちの期限（待っていなければ null）
+
+  function send(data: ClientMessage): boolean {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(data));
+      return true;
+    }
+    return false;
+  }
+
+  /** 期限までに何も届かなければ切れたとみなす。既に待っていれば期限は延ばさない */
+  function armLiveness(ms = LIVENESS_TIMEOUT_MS): void {
+    if (livenessTimer !== null) return;
+    livenessTimer = setTimeout(() => {
+      livenessTimer = null;
+      abandon();
+    }, ms);
+  }
+
+  function clearLiveness(): void {
+    if (livenessTimer !== null) clearTimeout(livenessTimer);
+    livenessTimer = null;
+  }
+
+  function ping(): void {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(HEARTBEAT_PING);
+    } catch {
+      // 送れなければ期限切れで切断扱いになる
+    }
+    armLiveness();
+  }
+
+  function stopTimers(): void {
+    if (pingTimer !== null) clearInterval(pingTimer);
+    pingTimer = null;
+    clearLiveness();
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+
+  function open(): void {
+    stopTimers();
+    handlers.onStatus?.("接続中…");
+    const socket = new WebSocket(url);
+    ws = socket;
+    // 接続が確立しないまま止まった場合も、期限で諦めて再接続する
+    armLiveness(CONNECT_TIMEOUT_MS);
+    socket.addEventListener("open", () => {
+      if (socket !== ws) return;
+      attempt = 0;
+      clearLiveness();
+      pingTimer = setInterval(ping, PING_INTERVAL_MS);
+      handlers.onStatus?.(null);
+      handlers.onOpen(send);
+    });
+    socket.addEventListener("message", (ev) => {
+      if (socket !== ws) return;
+      // 何か届けば接続は生きている
+      clearLiveness();
+      if (ev.data === HEARTBEAT_PONG) return;
+      let msg: S;
+      try {
+        msg = JSON.parse(ev.data) as S;
+      } catch {
+        return;
+      }
+      handlers.onMessage(msg, send);
+    });
+    socket.addEventListener("close", (ev) => {
+      if (socket !== ws) return;
+      handleClose(ev.code);
+    });
+  }
+
+  /** 切断の後始末。致命的なコードなら止め、それ以外はバックオフして再接続する */
+  function handleClose(code: number): void {
+    ws = null;
+    stopTimers();
+    if (stopped) return;
+    if (isFatal(code)) {
+      stopped = true;
+      handlers.onFatal(FATAL_CLOSE_MESSAGES[code]);
+      return;
+    }
+    // 1008（送信過多など）で切られたときは数秒あけてから再接続する
+    const base = code === 1008 ? 4000 : 500;
+    const delay = Math.min(30000, base * 2 ** attempt) * (0.5 + Math.random() / 2);
+    attempt++;
+    handlers.onStatus?.("接続が切れました。再接続しています…");
+    retryTimer = setTimeout(reconnectNow, delay);
+  }
+
+  /**
+   * 応答のない接続を見限る。半開きの接続では close イベントがすぐには届かないため、
+   * 古い接続は切り離して閉じ、close を待たずに再接続の手順へ進む。
+   */
+  function abandon(): void {
+    const socket = ws;
+    if (!socket) return;
+    ws = null;
+    try {
+      socket.close(DEAD_CLOSE_CODE, "heartbeat_timeout");
+    } catch {
+      // 既に閉じている
+    }
+    handleClose(DEAD_CLOSE_CODE);
+  }
+
+  function reconnectNow(): void {
+    if (stopped) return;
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+    open();
+  }
+
+  /** 画面やネットワークが戻ったとき、待たずに接続を確かめ直す */
+  function onResume(): void {
+    if (stopped) return;
+    if (retryTimer !== null) {
+      // 長い切断でバックオフが伸びていても、戻ったらすぐ再接続する
+      attempt = 0;
+      reconnectNow();
+      return;
+    }
+    if (!ws || ws.readyState === WebSocket.CLOSED) {
+      reconnectNow();
+      return;
+    }
+    if (ws.readyState === WebSocket.OPEN) {
+      ping();
+      return;
+    }
+    // CONNECTING / CLOSING: 二重に接続しないよう、open / close を待つ（届かなければ期限で見限る）
+    armLiveness();
+  }
+
+  function onVisibilityChange(): void {
+    if (document.visibilityState === "visible") onResume();
+  }
+
+  window.addEventListener("online", onResume);
+  window.addEventListener("pageshow", onResume);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+
+  open();
+
+  return {
+    send,
+    close() {
+      stopped = true;
+      stopTimers();
+      window.removeEventListener("online", onResume);
+      window.removeEventListener("pageshow", onResume);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      const socket = ws;
+      ws = null;
+      try {
+        socket?.close(1000, "closed");
+      } catch {
+        // 既に閉じている
+      }
+    },
+  };
+}

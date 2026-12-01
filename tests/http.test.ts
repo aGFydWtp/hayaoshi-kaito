@@ -31,7 +31,8 @@ describe("HTTP エンドポイント", () => {
     const { roomId } = await createRoom();
     const p = await exports.default.fetch(`http://example.com/r/${roomId}`);
     expect(p.status).toBe(200);
-    expect(await p.text()).toContain("/participant.js");
+    // 参加者画面は Vite でビルドした JS（ハッシュ付き）を読み込む
+    expect(await p.text()).toMatch(/src="\/assets\/participant-[^"]+\.js"/);
     const a = await exports.default.fetch(`http://example.com/r/${roomId}/admin`);
     expect(a.status).toBe(200);
     expect(await a.text()).toContain("/admin.js");

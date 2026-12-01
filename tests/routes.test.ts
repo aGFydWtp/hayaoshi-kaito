@@ -196,10 +196,11 @@ describe("WebSocket /api/rooms/:id/ws", () => {
 
 describe("画面 /r/:id と /r/:id/admin", () => {
   it.each([
-    ["", "/participant.js", "早押し回答 - 参加者"],
-    ["/", "/participant.js", "早押し回答 - 参加者"],
-    ["/admin", "/admin.js", "早押し回答（主催者）"],
-    ["/admin/", "/admin.js", "早押し回答（主催者）"],
+    // 参加者画面は Vite でビルドした JS（ハッシュ付き）、主催者画面は public/admin.js
+    ["", /<script type="module" crossorigin src="\/assets\/participant-[^"]+\.js"><\/script>/, "早押し回答 - 参加者"],
+    ["/", /<script type="module" crossorigin src="\/assets\/participant-[^"]+\.js"><\/script>/, "早押し回答 - 参加者"],
+    ["/admin", /<script type="module" src="\/admin\.js"><\/script>/, "早押し回答（主催者）"],
+    ["/admin/", /<script type="module" src="\/admin\.js"><\/script>/, "早押し回答（主催者）"],
   ])("/r/{roomId}%s は HTML を 200 で返す", async (suffix, script, text) => {
     const { roomId } = await createRoom();
     const res = await fetchWorker(`/r/${roomId}${suffix}`);
@@ -207,7 +208,7 @@ describe("画面 /r/:id と /r/:id/admin", () => {
     expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
     expectSecurityHeaders(res);
     const html = await res.text();
-    expect(html).toContain(`<script type="module" src="${script}"></script>`);
+    expect(html).toMatch(script);
     expect(html).toContain(text);
   });
 
@@ -221,7 +222,7 @@ describe("画面 /r/:id と /r/:id/admin", () => {
     const { roomId } = await createRoom();
     const res = await fetchWorker(`/r/${roomId}?utm=x`);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("/participant.js");
+    expect(await res.text()).toContain("早押し回答 - 参加者");
   });
 
   it("HEAD は 200 で本文なし", async () => {
@@ -325,8 +326,8 @@ describe("静的アセット（Worker を経由した場合）", () => {
     expect(html).toContain("参加者の使い方");
   });
 
-  it("参加者画面・主催者画面のスクリプトと共通ファイルを配信する", async () => {
-    for (const path of ["/participant.js", "/admin.js", "/common.js", "/qr.js", "/vendor/qrcode-generator.js"]) {
+  it("主催者画面のスクリプトと共通ファイルを配信する", async () => {
+    for (const path of ["/admin.js", "/common.js", "/qr.js", "/vendor/qrcode-generator.js"]) {
       const res = await fetchWorker(path);
       expect(res.status, path).toBe(200);
       expect(res.headers.get("Content-Type"), path).toMatch(/javascript/);
@@ -352,15 +353,7 @@ describe("静的アセット（Worker を経由した場合）", () => {
 
   it("HTML・CSS・ハッシュなしの JS は毎回再検証させる", async () => {
     const { roomId } = await createRoom();
-    for (const path of [
-      "/",
-      "/style.css",
-      "/participant.js",
-      "/admin.js",
-      "/common.js",
-      `/r/${roomId}`,
-      `/r/${roomId}/admin`,
-    ]) {
+    for (const path of ["/", "/style.css", "/admin.js", "/common.js", `/r/${roomId}`, `/r/${roomId}/admin`]) {
       const res = await fetchWorker(path);
       expect(res.headers.get("Cache-Control"), path).toBe("public, max-age=0, must-revalidate");
       expect(res.headers.get("ETag"), path).toBeTruthy();
@@ -385,6 +378,30 @@ describe("静的アセット（Worker を経由した場合）", () => {
     expect(html).not.toMatch(/<style\b/);
     expect(html).not.toMatch(/\sstyle="/);
     expect(html).not.toMatch(/\son[a-z]+="/);
+  });
+
+  it("参加者画面の JS と共通のチャンク（modulepreload）はハッシュ付きで 1 年 immutable でキャッシュさせる", async () => {
+    const { roomId } = await createRoom();
+    const html = await (await fetchWorker(`/r/${roomId}`)).text();
+    const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1] ?? "");
+    expect(urls.length).toBeGreaterThanOrEqual(1);
+    for (const url of urls) {
+      const res = await fetchWorker(url);
+      expect(res.status, url).toBe(200);
+      expect(res.headers.get("Cache-Control"), url).toBe("public, max-age=31536000, immutable");
+      await res.body?.cancel();
+    }
+  });
+
+  it("参加者画面の HTML にインラインのスクリプト・スタイルを入れない（CSP: default-src 'self'）", async () => {
+    const { roomId } = await createRoom();
+    const html = await (await fetchWorker(`/r/${roomId}`)).text();
+    for (const tag of html.match(/<script\b[^>]*>/g) ?? []) expect(tag).toMatch(/\ssrc="/);
+    expect(html).not.toMatch(/<style\b/);
+    expect(html).not.toMatch(/\sstyle="/);
+    expect(html).not.toMatch(/\son[a-z]+="/);
+    // 接続中の画面をビルド時に書き出してある
+    expect(html).toContain('<main id="app"><p class="section">接続中…</p></main>');
   });
 
   it("存在しないパスは 404", async () => {
