@@ -1,4 +1,17 @@
-import { answersList, createConnection, el, icons, replaceChildren, roomIdFromPath, roundLabel, svgEl } from "/common.js";
+import {
+  ANSWER_MAX,
+  NAME_MAX,
+  answerLength,
+  answersList,
+  charCounter,
+  createConnection,
+  el,
+  icons,
+  nameLength,
+  replaceChildren,
+  roomIdFromPath,
+  roundLabel,
+} from "/common.js";
 
 const app = document.getElementById("app");
 const statusEl = document.getElementById("status");
@@ -224,13 +237,17 @@ function renderNameForm() {
     className: "input-lg",
     attrs: { type: "text", id: "name-input", maxlength: "40", autocomplete: "off", required: "" },
   });
+  const submitButton = el("button", { className: "primary block", text: "参加", attrs: { type: "submit" } });
+  const limit = attachNameLimit(input, submitButton);
   const form = el("form", { className: "stack entry-form" }, [
-    el("label", { text: "名前（20 文字以内）", attrs: { for: "name-input" } }),
+    el("label", { text: "名前", attrs: { for: "name-input" } }),
     input,
-    el("button", { className: "primary block", text: "参加", attrs: { type: "submit" } }),
+    limit.root,
+    submitButton,
   ]);
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
+    if (nameLength(input.value) > NAME_MAX) return;
     notice = null;
     updateNotice();
     send({ type: "join", name: input.value });
@@ -239,48 +256,27 @@ function renderNameForm() {
   return [form, noticeEl()];
 }
 
-/** 回答の上限（src/validation.ts の ANSWER_MAX と一致させる。数え方もサーバーと同じコードポイント数） */
-const ANSWER_MAX = 200;
-/** 残りがこの文字数以下になったら数値を出し、読み上げる */
+/** 回答の残りがこの文字数以下になったら数値を出し、読み上げる */
 const ANSWER_WARN = 20;
-/** 残量リングの円周（半径 10） */
-const RING_LENGTH = 2 * Math.PI * 10;
 
-/** サーバーの整形（src/validation.ts の cleanAnswer と同じ FR-14 の手順）後のコードポイント数 */
-function answerLength(value) {
-  const cleaned = value
-    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
-    .replace(/[^\P{Cc}\n]/gu, " ")
-    .replace(/\n(?:[^\S\n]*\n){2,}/g, "\n\n")
-    .trim();
-  return [...cleaned].length;
-}
-
-/** 残り文字数の表示（X 風のリング。残りわずかで数値を出す） */
-function answerCounter() {
-  const bar = svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-bar" });
-  const ring = svgEl("svg", { class: "ring", viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, [
-    svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-track" }),
-    bar,
-  ]);
-  const remainEl = el("span", { className: "counter-remain num", attrs: { "aria-hidden": "true" } });
-  // 残りわずかのときだけ内容が変わる（それ以外は空のまま）ので、打鍵ごとには読み上げない
-  const live = el("span", { className: "visually-hidden", attrs: { "aria-live": "polite" } });
-  const root = el("div", { className: "counter" }, [remainEl, ring, live]);
-  function update(value) {
-    const used = answerLength(value);
-    const remain = ANSWER_MAX - used;
-    const warn = remain <= ANSWER_WARN;
-    const filled = Math.min(used, ANSWER_MAX) / ANSWER_MAX * RING_LENGTH;
-    bar.setAttribute("stroke-dasharray", `${filled.toFixed(2)} ${RING_LENGTH.toFixed(2)}`);
-    root.classList.toggle("warn", warn);
-    root.classList.toggle("over", remain < 0);
-    remainEl.textContent = warn ? `残り ${remain}` : "";
-    const message = !warn ? "" : remain < 0 ? `${-remain} 文字超えています` : `あと ${remain} 文字`;
-    if (live.textContent !== message) live.textContent = message;
-    return remain >= 0;
-  }
-  return { root, update };
+/**
+ * 名前の欄: 上限（サーバーと同じ数え方）を超えたときだけ、欄の下に注意を出して送信ボタンを押せなくする。
+ * 上限以内では何も出さない
+ */
+function attachNameLimit(input, submitButton) {
+  const message = el("p", { className: "error name-limit", attrs: { role: "alert" } });
+  message.hidden = true;
+  const sync = () => {
+    const over = nameLength(input.value) > NAME_MAX;
+    submitButton.disabled = over;
+    // 超えた・戻ったときだけ書き換える（打鍵ごとに読み上げない）
+    if (over === !message.hidden) return;
+    message.textContent = over ? `名前は ${NAME_MAX} 文字以内にしてください` : "";
+    message.hidden = !over;
+  };
+  input.addEventListener("input", sync);
+  sync();
+  return { root: message, sync };
 }
 
 function renderAnswerForm() {
@@ -293,7 +289,7 @@ function renderAnswerForm() {
   if (draft !== null) input.value = draft;
   else if (editing && state.myAnswer) input.value = state.myAnswer.answer;
   draft = null;
-  const counter = answerCounter();
+  const counter = charCounter({ max: ANSWER_MAX, warn: ANSWER_WARN, length: answerLength });
   const submitButton = el("button", { className: "primary block", text: "送信", attrs: { type: "submit" } });
   const syncCounter = () => {
     submitButton.disabled = !counter.update(input.value);
@@ -376,10 +372,15 @@ function renderResults() {
 // 名前変更（ヘッダ）
 // ------------------------------------------------------------------
 
+// 名前変更にも名前入力と同じ上限の注意を付ける
+const renameLimit = attachNameLimit(renameInput, renameForm.querySelector('button[type="submit"]'));
+renameInput.after(renameLimit.root);
+
 document.getElementById("rename-open").addEventListener("click", () => {
   renameForm.hidden = false;
   renameError.hidden = true;
   renameInput.value = state?.me?.name ?? "";
+  renameLimit.sync();
   renameInput.focus();
 });
 document.getElementById("rename-cancel").addEventListener("click", () => {
@@ -387,6 +388,7 @@ document.getElementById("rename-cancel").addEventListener("click", () => {
 });
 renameForm.addEventListener("submit", (ev) => {
   ev.preventDefault();
+  if (nameLength(renameInput.value) > NAME_MAX) return;
   renameError.hidden = true;
   send({ type: "rename", name: renameInput.value });
 });

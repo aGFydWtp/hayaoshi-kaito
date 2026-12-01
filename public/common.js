@@ -340,3 +340,59 @@ export function answersList(rows, { highlight, actions, className } = {}) {
   if (rows.length === 0) list.append(el("li", { className: "empty", text: "まだ回答はありません" }));
   return list;
 }
+
+// ------------------------------------------------------------------
+// 文字数（サーバーの検証と同じ数え方）と残り文字数の表示
+// ------------------------------------------------------------------
+
+/** src/validation.ts の NAME_MAX / ANSWER_MAX と一致させる */
+export const NAME_MAX = 20;
+export const ANSWER_MAX = 200;
+
+/** cleanName（FR-9）と同じ整形後のコードポイント数: 制御文字は空白に、Cf は除去、前後の空白を除く */
+export function nameLength(value) {
+  return [...value.replace(/\p{Cc}/gu, " ").replace(/\p{Cf}/gu, "").trim()].length;
+}
+
+/** cleanAnswer（FR-14）と同じ整形後のコードポイント数 */
+export function answerLength(value) {
+  const cleaned = value
+    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
+    .replace(/[^\P{Cc}\n]/gu, " ")
+    .replace(/\n(?:[^\S\n]*\n){2,}/g, "\n\n")
+    .trim();
+  return [...cleaned].length;
+}
+
+/** 残量リングの円周（半径 10） */
+const RING_LENGTH = 2 * Math.PI * 10;
+
+/**
+ * 残り文字数の表示（X 風のリング。残り warn 文字以下で数値を出し、読み上げる）。
+ * update(value) は上限以内なら true を返す（送信ボタンの有効・無効に使う）
+ */
+export function charCounter({ max, warn, length }) {
+  const bar = svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-bar" });
+  const ring = svgEl("svg", { class: "ring", viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, [
+    svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-track" }),
+    bar,
+  ]);
+  const remainEl = el("span", { className: "counter-remain num", attrs: { "aria-hidden": "true" } });
+  // 残りわずかのときだけ内容が変わる（それ以外は空のまま）ので、打鍵ごとには読み上げない
+  const live = el("span", { className: "visually-hidden", attrs: { "aria-live": "polite" } });
+  const root = el("div", { className: "counter" }, [remainEl, ring, live]);
+  function update(value) {
+    const used = length(value);
+    const remain = max - used;
+    const near = remain <= warn;
+    const filled = (Math.min(used, max) / max) * RING_LENGTH;
+    bar.setAttribute("stroke-dasharray", `${filled.toFixed(2)} ${RING_LENGTH.toFixed(2)}`);
+    root.classList.toggle("warn", near);
+    root.classList.toggle("over", remain < 0);
+    remainEl.textContent = near ? `残り ${remain}` : "";
+    const message = !near ? "" : remain < 0 ? `${-remain} 文字超えています` : `あと ${remain} 文字`;
+    if (live.textContent !== message) live.textContent = message;
+    return remain >= 0;
+  }
+  return { root, update };
+}
