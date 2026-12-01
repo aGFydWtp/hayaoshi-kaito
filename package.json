@@ -8,11 +8,14 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests && tsc --noEmit -p tests/e2e",
     "e2e": "playwright test",
+    "lint": "biome check src public tests scripts *.ts *.json *.jsonc",
+    "format": "biome format --write src public tests scripts *.ts *.json *.jsonc",
     "cf-typegen": "wrangler types",
     "release": "wrangler deploy",
     "fonts": "node scripts/build-fonts.mjs"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
     "@cloudflare/vitest-plugin": "^1.10.1",
     "@fontsource/biz-udpgothic": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
