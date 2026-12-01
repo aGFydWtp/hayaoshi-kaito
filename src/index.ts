@@ -1,3 +1,4 @@
+import { Hono } from "hono";
 import { CloseCode, sha256Hex } from "./room";
 import { ROOM_ID_PATTERN } from "./validation";
 
@@ -35,6 +36,7 @@ function generateAdminToken(): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** API の JSON 応答（キャッシュさせない） */
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -84,40 +86,56 @@ function handleWebSocket(request: Request, env: Env, roomId: string): Promise<Re
   return env.ROOM.getByName(roomId).fetch(request);
 }
 
+/** 静的アセットの別のパス（/participant・/admin）を、元のリクエストのヘッダのまま GET で取り出す */
 function serveAsset(request: Request, env: Env, path: string): Promise<Response> {
   const url = new URL(path, request.url);
   return env.ASSETS.fetch(new Request(url, { method: "GET", headers: request.headers }));
 }
 
-export default {
-  async fetch(request, env): Promise<Response> {
-    return withSecurityHeaders(await route(request, env));
-  },
-} satisfies ExportedHandler<Env>;
+const methodNotAllowed = () => json({ error: "method_not_allowed" }, 405);
+const notFoundPage = () => new Response("Not Found", { status: 404 });
 
-async function route(request: Request, env: Env): Promise<Response> {
-  const url = new URL(request.url);
-  const path = url.pathname;
+/** 画面の roomId（12 文字の小文字 base32） */
+const ROOM_PAGE_ID = ":roomId{[a-z2-7]{12}}";
 
-  if (path === "/api/rooms") {
-    if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-    return createRoom(env);
-  }
+// strict: true（既定）で、末尾スラッシュの有無を区別する（/api/rooms/ は 404 のまま）
+const app = new Hono<{ Bindings: Env }>({ strict: true });
 
-  const wsMatch = /^\/api\/rooms\/([^/]+)\/ws$/.exec(path);
-  if (wsMatch) {
-    if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    return handleWebSocket(request, env, wsMatch[1] ?? "");
-  }
+// Worker が返すすべての応答にセキュリティヘッダを付ける（101 は除く）
+app.use(async (c, next) => {
+  await next();
+  c.res = withSecurityHeaders(c.res);
+});
 
-  if (path.startsWith("/api/")) return json({ error: "not_found" }, 404);
+// 例外は Hono の 500 応答に変えず、従来どおりランタイムへ投げる
+app.onError((err) => {
+  throw err;
+});
 
-  // 画面: /r/{roomId} → 参加者画面、/r/{roomId}/admin → 管理者画面
-  const pageMatch = /^\/r\/([a-z2-7]{12})(\/admin)?\/?$/.exec(path);
-  if (pageMatch && (request.method === "GET" || request.method === "HEAD")) {
-    return serveAsset(request, env, pageMatch[2] ? "/admin" : "/participant");
-  }
-  if (path.startsWith("/r/")) return new Response("Not Found", { status: 404 });
+// ルーム作成
+app.post("/api/rooms", (c) => createRoom(c.env));
+app.all("/api/rooms", methodNotAllowed);
 
-  return env.ASSETS.fetch(request);
+// WebSocket（GET のみ。Hono は HEAD を GET の経路で処理するため、HEAD はここで 405 にする）
+app.get("/api/rooms/:roomId/ws", (c) =>
+  c.req.raw.method === "HEAD" ? methodNotAllowed() : handleWebSocket(c.req.raw, c.env, c.req.param("roomId")),
+);
+app.all("/api/rooms/:roomId/ws", methodNotAllowed);
+
+// その他の /api/ 以下（/api そのものは静的アセットへ）
+app.all("/api/:rest{.*}", () => json({ error: "not_found" }, 404));
+
+// 画面: /r/{roomId} → 参加者画面、/r/{roomId}/admin → 主催者画面（末尾スラッシュ可、GET・HEAD のみ）
+for (const path of [`/r/${ROOM_PAGE_ID}`, `/r/${ROOM_PAGE_ID}/`]) {
+  app.get(path, (c) => serveAsset(c.req.raw, c.env, "/participant"));
 }
+for (const path of [`/r/${ROOM_PAGE_ID}/admin`, `/r/${ROOM_PAGE_ID}/admin/`]) {
+  app.get(path, (c) => serveAsset(c.req.raw, c.env, "/admin"));
+}
+// その他の /r/ 以下（/r そのものは静的アセットへ）
+app.all("/r/:rest{.*}", notFoundPage);
+
+// それ以外は静的アセット
+app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
+
+export default app satisfies ExportedHandler<Env>;
