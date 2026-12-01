@@ -4,30 +4,36 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tests && tsc --noEmit -p tests/e2e",
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vite build --logLevel warn && vitest run",
     "e2e": "playwright test",
-    "lint": "biome check src public tests scripts *.ts *.json *.jsonc",
-    "format": "biome format --write src public tests scripts *.ts *.json *.jsonc",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests && tsc --noEmit -p tests/e2e && tsc --noEmit -p client",
+    "lint": "biome check src client public tests scripts *.ts *.json *.jsonc *.html",
+    "format": "biome format --write src client public tests scripts *.ts *.json *.jsonc",
     "cf-typegen": "wrangler types",
-    "release": "wrangler deploy",
+    "release": "vite build && wrangler deploy",
     "fonts": "node scripts/build-fonts.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
+    "@cloudflare/vite-plugin": "^1.70.2",
     "@cloudflare/vitest-plugin": "^1.10.1",
     "@fontsource/biz-udpgothic": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/ibm-plex-sans-jp": "^5.3.1",
     "@playwright/test": "1.65.0",
     "@types/node": "^26.6.11",
+    "preact-render-to-string": "^6.8.3",
     "qrcode-generator": "^2.0.4",
     "typescript": "^7.0.2",
+    "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.169.1"
   },
   "dependencies": {
-    "hono": "^4.13.23"
+    "hono": "^4.13.23",
+    "preact": "^11.2.0"
   }
 }

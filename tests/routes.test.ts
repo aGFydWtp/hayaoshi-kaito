@@ -312,6 +312,25 @@ describe("静的アセット（Worker を経由した場合）", () => {
     }
   });
 
+  it("トップ画面の JS（Vite が書き出すハッシュ付きのファイル）は 1 年 immutable でキャッシュさせる", async () => {
+    const html = await (await fetchWorker("/")).text();
+    const src = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"><\/script>/.exec(html)?.[1];
+    expect(src).toBeTruthy();
+    const res = await fetchWorker(src ?? "");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/javascript/);
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    await res.body?.cancel();
+  });
+
+  it("トップ画面の HTML にインラインのスクリプト・スタイルを入れない（CSP: default-src 'self'）", async () => {
+    const html = await (await fetchWorker("/")).text();
+    for (const tag of html.match(/<script\b[^>]*>/g) ?? []) expect(tag).toMatch(/\ssrc="/);
+    expect(html).not.toMatch(/<style\b/);
+    expect(html).not.toMatch(/\sstyle="/);
+    expect(html).not.toMatch(/\son[a-z]+="/);
+  });
+
   it("存在しないパスは 404", async () => {
     const res = await fetchWorker("/no-such-file.txt");
     expect(res.status).toBe(404);

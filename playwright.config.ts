@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-// 画面の E2E テスト（Chromium のみ）。既定ではローカルの wrangler dev を起動して、その上で動かす。
+// 画面の E2E テスト（Chromium のみ）。既定ではビルドしてローカルの wrangler dev を起動し、その上で動かす。
 // 既に起動しているサーバーに向けるときは E2E_BASE_URL を指定する（webServer は起動しない）。
 const PORT = Number(process.env.E2E_PORT ?? 8799);
 const externalBaseURL = process.env.E2E_BASE_URL;
@@ -40,7 +40,12 @@ export default defineConfig({
   webServer: externalBaseURL
     ? undefined
     : {
-        command: process.env.E2E_SERVER_COMMAND ?? `pnpm exec wrangler dev --port ${PORT} --ip localhost`,
+        // 既定は本番と同じビルド結果（dist/）を wrangler dev で動かす。開発サーバーで確かめるときは
+        // E2E_SERVER=dev（vite dev）にする
+        command:
+          process.env.E2E_SERVER === "dev"
+            ? `pnpm exec vite dev --port ${PORT} --strictPort --host localhost`
+            : `pnpm exec vite build --logLevel warn && pnpm exec wrangler dev --port ${PORT} --ip localhost`,
         url: baseURL,
         reuseExistingServer: false,
         timeout: 120_000,
