@@ -291,12 +291,12 @@ main > .error,
 /* 画面幅で出し分ける文（PC は 960px 以上で desk-only を出す） */
 .desk-only { display: none; }
 
-.top-create { padding-top: 24px; }
+.top-create { padding-top: 28px; }
 .top-note { color: var(--muted); }
 
 /* 使い方: 手順の番号・見出し・説明、必要なら画面の見本（装飾。aria-hidden） */
 .howto { display: flex; flex-direction: column; gap: 20px; }
-.howto-host { padding-top: 28px; }
+.howto-host { padding-top: 56px; }
 .howto-join { padding-top: 48px; padding-bottom: 16px; }
 .howto h2 { font-size: 24px; }
 .howto-steps { display: flex; flex-direction: column; gap: 24px; margin: 0; padding: 0; list-style: none; }
