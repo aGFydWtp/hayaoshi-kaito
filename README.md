@@ -1,0 +1,139 @@
+<h1><img src="public/logo-mark.svg" width="40" height="40" alt=""> 早押し回答</h1>
+
+クイズイベントで、参加者の筆記回答を届いた順に並べて集めるウェブアプリです。
+
+https://hayaoshi.hr20k.com
+
+<img src="docs/images/top-pc.png" width="720" alt="PC で開いたトップページ。「ルームを作成」ボタンと主催者の使い方が並んでいる">
+
+## こんなときに使う
+
+- クイズイベントで、問題ごとに参加者全員の答えを書いて送ってもらい、届いた順に並べて見たいとき
+- 集まった答えに ○ × を付けて、その場で全員に結果を見せたいとき
+
+## 特長
+
+- アカウントは要りません。トップページの「ルームを作成」を押すと、参加者 URL と主催者 URL が発行されます。
+- 参加者には参加者 URL か QR コードを共有します。QR コードには参加者 URL だけが入り、画像としてコピーや保存ができます。
+- 回答はサーバーに届いた順に並びます。ほぼ同時に送られた回答も、届いた順に順位が付きます。
+- 主催者は回答に ○・×・クリアを付けられます。公開するまで、参加者には他の人の回答も回答数も自分の順位も ○ × も送られません。
+- 主催者が「回答を公開」を押すと、その問題の受付が終わり、参加者の画面に全員の回答と順位と ○ × が表示されます。公開したあとに付けた ○ × も参加者の画面にすぐ反映されます。
+- 回答の送り直しは、主催者が設定で許可したときだけできます。送り直した回答は最後尾に並びます。
+- スマートフォンでも PC でも使えます。画面の幅に合わせて表示が変わります。
+
+## 使い方
+
+画面の例は架空のデモデータです。
+
+### 主催者
+
+1. トップページで「ルームを作成」を押します。
+2. 表示された参加者 URL か QR コードを参加者に共有します。主催者 URL は主催者画面を開くための URL です。
+3. 主催者画面を開くと、届いた回答が順に並びます。
+4. 「回答を公開」を押し、回答に ○ か × を付けます。○ × は公開の前に付けてもかまいません。
+5. 「次の問題」を押して次の問題に進みます。前の問題の回答は左上の「第N問」から選んで見直せます。
+
+<p>
+<img src="docs/images/top-mobile.png" width="240" alt="スマートフォンで開いたトップページ。「ルームを作成」ボタンと主催者の使い方が並んでいる">
+<img src="docs/images/room-created-mobile.png" width="240" alt="ルームを作成した直後の画面。参加者 URL と QR コードが表示されている">
+<img src="docs/images/host-answers-mobile.png" width="240" alt="主催者画面。4 人の回答が届いた順に 1 位から 4 位まで並んでいる">
+<img src="docs/images/host-published-mobile.png" width="240" alt="回答を公開したあとの主催者画面。回答に ○ と × が付いている">
+</p>
+
+PC では、回答が 1 行に並びます。
+
+<img src="docs/images/host-pc.png" width="720" alt="PC で開いた主催者画面。順位、名前、回答、○ × のボタンが 1 行ずつ並んでいる">
+
+### 参加者
+
+1. 主催者から共有された QR コードを読み取るか、参加者 URL を開きます。アプリのインストールもアカウントも要りません。
+2. 名前を入力して「参加」を押します。
+3. 回答を入力して「送信」を押します。回答は複数行で書けます。
+4. 主催者が回答を公開すると、全員の回答と ○ × が並びます。自分の回答は枠で示されます。
+
+<p>
+<img src="docs/images/participant-answer-mobile.png" width="240" alt="参加者の回答入力の画面。第1問の回答欄に「伊能忠敬」と入力してある">
+<img src="docs/images/participant-submitted-mobile.png" width="240" alt="回答を送信したあとの画面。「送信しました」と送った回答が表示されている">
+<img src="docs/images/participant-results-mobile.png" width="240" alt="公開後の参加者の画面。全員の回答と ○ × が並び、自分の行が枠で囲まれている">
+</p>
+
+## 知っておいてほしいこと
+
+- ルームは最後の操作からおよそ 24 時間で自動的に消えます（最後の操作から 24〜25 時間のあいだに消えます）。主催者か参加者が画面を開いたり、回答や操作を送ったりすると、最後の操作の時刻が更新されます。
+- 主催者 URL は再発行できません。なくすと、そのルームの主催者画面は開けなくなります。
+- 参加者は同じ端末の同じブラウザで参加者 URL を開き直すと、同じ参加者として続けられます。
+- 1 つのルームに同時につなげるのは、参加者 100 人、主催者画面 5 つまでです。
+- 回答は 200 文字まで（改行も 1 文字と数えます）、名前は 20 文字までです。同じルームで同じ名前は使えません。
+
+---
+
+## 自分でデプロイする
+
+ここからは、このアプリを自分の Cloudflare アカウントで動かす人向けの説明です。
+
+### 仕組み
+
+- Cloudflare Workers の Worker が 1 つあります（`src/index.ts`）。
+  - `POST /api/rooms` でルームを作り、`roomId` と `adminToken` を返します。
+  - `GET /api/rooms/{roomId}/ws` の WebSocket を、そのルームの Durable Object に渡します。
+  - `/r/{roomId}` と `/r/{roomId}/admin` は `public/participant.html` と `public/admin.html` を返します。
+  - それ以外は Workers Static Assets で `public/` を配信します。
+- ルームごとに Durable Object（`src/room.ts` の `Room`）が 1 つあり、問題・参加者・回答を SQLite ストレージに保存します。WebSocket は Hibernation API で受け付けます。期限切れのルームは Durable Object の alarm で消します。
+- 主催者 URL のトークンは URL のフラグメント（`#` のあと）に置き、サーバーにはハッシュだけを保存します。
+- 画面は `public/` の HTML・CSS・JavaScript で、ビルドはしません。
+
+### 必要なもの
+
+- Node.js 22.12 以降の 22 系、24 系、または 26 以降（wrangler と vitest の要件）
+- pnpm（`pnpm-workspace.yaml` の `allowBuilds` を使うため v11 以降）
+- Cloudflare アカウント（Workers と Durable Objects を使います）。カスタムドメインはなくてもかまいません。
+
+### 手元で動かす
+
+```sh
+pnpm install
+pnpm dev        # wrangler dev。表示された URL をブラウザで開きます
+pnpm test       # vitest（Durable Object を含むテスト）
+pnpm typecheck  # tsc
+```
+
+### デプロイ
+
+1. Cloudflare にログインします。
+
+   ```sh
+   pnpm exec wrangler login
+   ```
+
+2. `wrangler.jsonc` を自分の環境に合わせて書き換えます。
+   - `name`: Worker の名前
+   - `routes`: 公開するカスタムドメイン（今は `hayaoshi.hr20k.com`）
+   - カスタムドメインを使わずに workers.dev で公開するときは、`routes` を消して `workers_dev` を `true` にします。`preview_urls` は必要に応じて設定します。
+   - Durable Object のマイグレーション（`tag: "v1"`、`new_sqlite_classes: ["Room"]`）は設定済みです。
+
+3. デプロイします。
+
+   ```sh
+   pnpm release    # wrangler deploy
+   ```
+
+### 任意の作業
+
+- フォントを作り直す: `pnpm fonts`（`scripts/build-fonts.mjs`）は、BIZ UDPGothic と IBM Plex Mono を `public/fonts/` に書き出し、見出しのロゴの文字だけを IBM Plex Sans JP Bold から切り出します。切り出しには Python の fontTools と brotli が要ります（`PYTHON` 環境変数で使う Python を指定できます）。生成したファイルはリポジトリに入っているので、フォントか見出しの文字を変えるときだけ実行します。
+- 負荷テスト: `tests/load/run.sh <staggered|burst|resubmit|retry> <対象の URL> <roomId>` で、参加者の同時送信を Artillery で試します。Artillery は `pnpm dlx` で実行するので、プロジェクトの依存には入っていません。
+
+### フォルダ構成
+
+| フォルダ | 中身 |
+|---|---|
+| `src/` | Worker と Durable Object（`index.ts`、`room.ts`、`validation.ts`） |
+| `public/` | 画面の HTML・CSS・JavaScript、フォント、アイコン、`_headers` |
+| `tests/` | vitest のテスト。`tests/load/` に負荷テスト |
+| `scripts/` | フォントを生成するスクリプト |
+| `claudedocs/` | 仕様書（`spec.md`） |
+
+## ライセンス
+
+MIT ライセンスです（[LICENSE](LICENSE)）。
+
+同梱のフォント（IBM Plex Mono、IBM Plex Sans JP、BIZ UDPGothic）は SIL Open Font License 1.1 です。ライセンスの文面は `public/fonts/` の各フォルダの `OFL.txt` にあります。
