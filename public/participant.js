@@ -246,9 +246,14 @@ const ANSWER_WARN = 20;
 /** 残量リングの円周（半径 10） */
 const RING_LENGTH = 2 * Math.PI * 10;
 
-/** サーバーの整形（FR-14: CRLF / CR を LF に、前後の空白を除く）後のコードポイント数 */
+/** サーバーの整形（src/validation.ts の cleanAnswer と同じ FR-14 の手順）後のコードポイント数 */
 function answerLength(value) {
-  return [...value.replace(/\r\n?/g, "\n").trim()].length;
+  const cleaned = value
+    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
+    .replace(/[^\P{Cc}\n]/gu, " ")
+    .replace(/\n(?:[^\S\n]*\n){2,}/g, "\n\n")
+    .trim();
+  return [...cleaned].length;
 }
 
 /** 残り文字数の表示（X 風のリング。残りわずかで数値を出す） */

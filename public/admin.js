@@ -131,13 +131,37 @@ function focusedButtonSelector() {
  */
 let board = null;
 
+/**
+ * 問題切替で選んだがまだ state で確定していない問題。この間に別の理由（回答の到着など）で
+ * 届いた state でセレクトを元の問題へ戻さない。確定・送信失敗・一定時間で解除する
+ */
+let pendingViewRound = null;
+let pendingTimer = null;
+const PENDING_VIEW_TIMEOUT_MS = 3000;
+
+function clearPendingViewRound() {
+  pendingViewRound = null;
+  clearTimeout(pendingTimer);
+  pendingTimer = null;
+}
+
 function buildBoard() {
   const roundNum = el("span", { className: "num" });
   const roundSelect = el("select", { className: "round-select", attrs: { "aria-label": "表示する問題" } });
   roundSelect.addEventListener("change", () => {
     const round = Number(roundSelect.value);
-    // 送れなかったときは表示中の問題に戻す（state 受信で確定する）
-    if (!send({ type: "get_round", round }) && state) roundSelect.value = String(state.viewRound);
+    clearPendingViewRound();
+    if (!send({ type: "get_round", round })) {
+      // 送れなかったときは表示中の問題に戻す
+      if (state) roundSelect.value = String(state.viewRound);
+      return;
+    }
+    pendingViewRound = round;
+    // 応答が届かないまま残らないよう、一定時間で解除して表示中の問題に合わせる
+    pendingTimer = setTimeout(() => {
+      clearPendingViewRound();
+      if (state) render();
+    }, PENDING_VIEW_TIMEOUT_MS);
   });
   // 見た目は「第N問 ▾」の箱。透明なネイティブのセレクトを全面に重ねて操作を受ける
   const picker = el("div", { className: "round-picker" }, [
@@ -220,13 +244,17 @@ function render() {
       ),
     );
   }
-  if (board.roundSelect.value !== String(state.viewRound)) board.roundSelect.value = String(state.viewRound);
+  if (pendingViewRound === state.viewRound) clearPendingViewRound();
+  const selected = String(pendingViewRound ?? state.viewRound);
+  if (board.roundSelect.value !== selected) board.roundSelect.value = selected;
   board.roundNum.textContent = String(state.viewRound);
   board.countNum.textContent = String(viewing?.answerCount ?? 0);
 
   // 公開 / 次の問題（現在の問題に対する操作）。公開済みかどうかは「回答を公開」が押せないことで示す
-  board.publishButton.disabled = current?.status !== "open";
-  board.nextButton.disabled = current?.status !== "published";
+  // 切断中・再接続中は問題の操作をさせない（次の state 受信で戻す）
+  board.roundSelect.disabled = !connected;
+  board.publishButton.disabled = !connected || current?.status !== "open";
+  board.nextButton.disabled = !connected || current?.status !== "published";
 
   board.listSlot.replaceChildren(
     answersList(state.answers, {
@@ -329,10 +357,12 @@ if (!roomId) {
     onStatus(text) {
       statusEl.textContent = text ?? "";
       statusEl.hidden = !text;
-      // 切断中・接続中は設定を変更させない
+      // 切断中・接続中は設定と問題の操作をさせない
       if (text) {
         connected = false;
         allowResubmitSelect.disabled = true;
+        clearPendingViewRound();
+        if (state && !fatal) render();
       }
     },
     onFatal(text) {

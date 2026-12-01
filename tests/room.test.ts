@@ -226,6 +226,23 @@ describe("回答の順序と送信判定", () => {
     expect(answersOf(adminState)[0]!.answer).toBe(expected);
   });
 
+  it("改行: U+2028 / U+2029 は LF にそろえ、3 つ以上続く改行（空白だけの行を含む）は 2 つにまとめる", async () => {
+    const { roomId } = await createRoom();
+    const a = await TestClient.joined(roomId, "c-nl2", "Alice");
+    const st1 = await submit(a, 1, "一\u2028二\u2029三", "s-ls");
+    expect((st1.myAnswer as { answer: string }).answer).toBe("一\n二\n三");
+    const b = await TestClient.joined(roomId, "c-nl2b", "Bob");
+    const st2 = await submit(b, 1, "a\n\n\n\nb\n \n\u3000\n\nc\n\nd", "s-runs");
+    expect((st2.myAnswer as { answer: string }).answer).toBe("a\n\nb\n\nc\n\nd");
+  });
+
+  it("改行: まとめた後の長さで数える（改行 100 個＋198 文字は 200 文字として受け付ける）", async () => {
+    const { roomId } = await createRoom();
+    const a = await TestClient.joined(roomId, "c-nl3", "Alice");
+    const st = await submit(a, 1, `${"あ".repeat(99)}${"\n".repeat(100)}${"い".repeat(99)}`, "s-many");
+    expect((st.myAnswer as { answer: string }).answer).toBe(`${"あ".repeat(99)}\n\n${"い".repeat(99)}`);
+  });
+
   it("絵文字（サロゲートペア）はコードポイントで数え、200 個まで受け付ける", async () => {
     const { roomId } = await createRoom();
     const a = await TestClient.joined(roomId, "c-emoji", "Alice");

@@ -475,8 +475,12 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   background: var(--surface);
 }
 .round-picker:has(.round-select:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+/* 切断中は押せない見た目（ボタンの無効表示と同じ色） */
+.round-picker:has(.round-select:disabled) { border-color: var(--rule); background: var(--disabled-bg); color: var(--muted); }
+.round-picker:has(.round-select:disabled) .round-picker-chevron { border-left-color: var(--rule); }
+.round-select:disabled { cursor: not-allowed; }
 @media (hover: hover) {
-  .round-picker:hover { background: var(--paper); }
+  .round-picker:not(:has(.round-select:disabled)):hover { background: var(--paper); }
 }
 .round-picker-label {
   display: flex;

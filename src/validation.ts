@@ -33,13 +33,24 @@ export function normalizeName(cleaned: string): string {
 /** 改行（LF）以外の制御文字 */
 const CONTROL_CHARS_EXCEPT_LF = /[^\P{Cc}\n]/gu;
 
+/** 改行とみなす並び（CRLF・CR・U+2028 LINE SEPARATOR・U+2029 PARAGRAPH SEPARATOR） */
+const LINE_BREAKS = /\r\n?|[\u2028\u2029]/g;
+/** 空行が 2 行以上続く並び（空白だけの行も空行とみなす） */
+const BLANK_LINE_RUNS = /\n(?:[^\S\n]*\n){2,}/g;
+
 /**
- * FR-14: 改行は残す（CRLF / CR は LF にそろえる）。改行以外の制御文字は空白に置換し、
- * 前後の空白・改行を除いて 1〜200 文字（改行も 1 文字と数える）。範囲外なら null。
+ * FR-14: 改行は残す（CRLF / CR / U+2028 / U+2029 は LF にそろえる）。改行以外の制御文字は空白に置換し、
+ * 3 つ以上続く改行（間が空白だけのものを含む）は 2 つにまとめ、前後の空白・改行を除いて
+ * 1〜200 文字（改行も 1 文字と数える）。範囲外なら null。
+ * public/participant.js の answerLength() は同じ整形で数える。
  */
 export function cleanAnswer(input: unknown): string | null {
   if (typeof input !== "string") return null;
-  const s = input.replace(/\r\n?/g, "\n").replace(CONTROL_CHARS_EXCEPT_LF, " ").trim();
+  const s = input
+    .replace(LINE_BREAKS, "\n")
+    .replace(CONTROL_CHARS_EXCEPT_LF, " ")
+    .replace(BLANK_LINE_RUNS, "\n\n")
+    .trim();
   const len = codePointLength(s);
   if (len < 1 || len > ANSWER_MAX) return null;
   return s;
