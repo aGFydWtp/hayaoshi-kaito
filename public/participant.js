@@ -36,7 +36,7 @@ const roomId = roomIdFromPath();
 // 画面の状態
 let state = null; // サーバーから受け取った最新の state
 let fatal = null; // 再接続しない切断時のメッセージ
-let editing = false; // 「修正して送り直す」中
+let editing = false; // 「修正」中
 let pending = null; // 送信中の回答 { round, answer, submitId }
 let resendOnState = false; // 再接続後、最初の state で送信中の回答を再送する
 let notice = null; // 画面に出すエラーメッセージ
@@ -89,7 +89,7 @@ function finishSubmit() {
 
 function onAck(msg) {
   // 冪等: 先に届いた state で完了済み（pending が null）なら何もしない。
-  // 完了後に「修正して送り直す」を押していても、遅れた ack で編集を閉じない
+  // 完了後に「修正」を押していても、遅れた ack で編集を閉じない
   if (msg.for === "submit" && pending && msg.submitId === pending.submitId) finishSubmit();
   if (msg.for === "rename") {
     renameForm.hidden = true;
@@ -294,7 +294,7 @@ function renderSubmitted() {
     section.append(
       el("button", {
         className: "block secondary",
-        text: "修正して送り直す",
+        text: "修正",
         attrs: { type: "button" },
         onClick: () => {
           editing = true;
