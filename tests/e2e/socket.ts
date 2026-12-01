@@ -27,7 +27,10 @@ export class SocketProxy {
   dropDown: ((data: string) => boolean) | null = null;
   /** true を返した上りのフレームはサーバーに送らない */
   dropUp: ((data: string) => boolean) | null = null;
+  /** true を返した上りのフレームはサーバーに送らず heldUp にためる */
+  holdUp: ((data: string) => boolean) | null = null;
   readonly held: string[] = [];
+  readonly heldUp: string[] = [];
   private current: { page: WebSocketRoute; server: WebSocketRoute } | null = null;
 
   static async attach(page: Page): Promise<SocketProxy> {
@@ -55,6 +58,10 @@ export class SocketProxy {
       const data = text(m);
       this.frames.push({ dir: "up", conn, data });
       if (serverClosed || this.dropUp?.(data)) return;
+      if (this.holdUp?.(data)) {
+        this.heldUp.push(data);
+        return;
+      }
       server.send(data);
     });
     server.onMessage((m) => {
@@ -75,6 +82,14 @@ export class SocketProxy {
     this.held.length = 0;
     this.holdDown = null;
     for (const f of frames) this.current?.page.send(f);
+  }
+
+  /** 保留した上りのフレームをサーバーに送る */
+  releaseUp(): void {
+    const frames = [...this.heldUp];
+    this.heldUp.length = 0;
+    this.holdUp = null;
+    for (const f of frames) this.current?.server.send(f);
   }
 
   /** 接続を切る（サーバーの再起動・ネットワーク断にあたる）。画面には 1001 の切断が届き、サーバー側も閉じる */
