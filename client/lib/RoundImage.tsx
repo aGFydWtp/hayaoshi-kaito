@@ -101,7 +101,8 @@ function ImageViewer({ src, onClose }: { src: string; onClose: () => void }) {
   const apply = (next: View) => {
     const f = frame.current;
     const s = clamp(next.s, MIN_SCALE, MAX_SCALE);
-    // 画像が枠より大きい分だけ動かせる（小さい向きは中央に固定）
+    // 画像が枠より大きい分だけ動かせる（小さい向きは中央に固定）。元の大きさ（1 倍）では画像は枠に収まって
+    // 動かせないので、枠の外の背景（閉じるためにタップする所）は必ず残る
     const maxX = f ? Math.max(0, (base.current.w * s - f.clientWidth) / 2) : 0;
     const maxY = f ? Math.max(0, (base.current.h * s - f.clientHeight) / 2) : 0;
     const v = { s, x: clamp(next.x, -maxX, maxX), y: clamp(next.y, -maxY, maxY) };

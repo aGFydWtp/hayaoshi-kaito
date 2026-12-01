@@ -6,6 +6,8 @@ import { adminPath, createRoom, expectNoPageErrors, join, newDevice, submitAnswe
 // 拡大表示は Esc・背景のクリック（タップ）で閉じ、ドラッグでは閉じない。CSP に止められないことも確かめる
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/question.png", import.meta.url));
+/** 390×844 の画面と同じ縦横比の画像 */
+const TALL_FIXTURE = fileURLToPath(new URL("./fixtures/tall.png", import.meta.url));
 const WIDE = 960;
 
 test.beforeEach(async ({ page }) => {
@@ -207,5 +209,55 @@ test("画像の送信に失敗したら、主催者画面に理由を出す", as
   // 失敗の応答（429）は console にも出るので、その記録だけを消してから確かめる
   const errors = (page as typeof page & { __errors?: string[] }).__errors ?? [];
   const rest = errors.filter((e) => !e.includes("status of 429"));
+  errors.splice(0, errors.length, ...rest);
+});
+
+test("画面と同じ縦横比の画像でも、元の大きさでは周りに背景が残り、そこをクリックすると閉じる", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { roomId, adminToken } = await createRoom(request);
+  await page.goto(adminPath(roomId, adminToken));
+  await page.locator('input[type="file"]').setInputFiles(TALL_FIXTURE);
+  await expectImageLoaded(page);
+
+  await imageButton(page).click();
+  const img = viewer(page).getByRole("img", { name: "問題の画像" });
+  await expect(img).toBeVisible();
+  await expect.poll(async () => Math.round((await img.boundingBox())?.height ?? 0)).toBeGreaterThan(700);
+  const box = await img.boundingBox();
+  if (!box) throw new Error("no image box");
+  // 四辺とも 24px 以上の背景が残る
+  expect(box.x).toBeGreaterThanOrEqual(24 - 0.5);
+  expect(box.y).toBeGreaterThanOrEqual(24 - 0.5);
+  expect(box.x + box.width).toBeLessThanOrEqual(390 - 24 + 0.5);
+  expect(box.y + box.height).toBeLessThanOrEqual(844 - 24 + 0.5);
+  // 元の大きさではドラッグしても動かない（背景が隠れない）
+  await page.mouse.move(195, 422);
+  await page.mouse.down();
+  await page.mouse.move(195, 120, { steps: 6 });
+  await page.mouse.up();
+  await expect(viewer(page)).toBeVisible();
+  expect((await img.boundingBox())?.y).toBeCloseTo(box.y, 0);
+
+  // 背景の余白（上の 24px）をクリックすると閉じる
+  await page.mouse.click(195, 12);
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(imageButton(page)).toBeFocused();
+});
+
+test("ルームの画像の合計が上限に達したら、主催者画面に理由を出す", async ({ page, request }) => {
+  const { roomId, adminToken } = await createRoom(request);
+  await page.route(`**/api/rooms/${roomId}/rounds/1/image`, (route) =>
+    route.fulfill({ status: 507, contentType: "application/json", body: '{"error":"storage_full"}' }),
+  );
+  await page.goto(adminPath(roomId, adminToken));
+  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
+  await expect(page.locator(".image-error")).toHaveText(
+    "このルームの画像の合計が上限（30MB）に達したため、これ以上画像を追加できません",
+  );
+  const errors = (page as typeof page & { __errors?: string[] }).__errors ?? [];
+  const rest = errors.filter((e) => !e.includes("status of 507"));
   errors.splice(0, errors.length, ...rest);
 });

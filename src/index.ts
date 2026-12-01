@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { CloseCode, sha256Hex } from "./room";
+import { CloseCode, type ImageWriteDenial, type RoundImageWriteResult, sha256Hex } from "./room";
 import { ROUND_IMAGE_MAX_BYTES, ROUND_IMAGE_TYPES } from "./shared/constants";
 import type { ApiErrorResponse, CreateRoomResponse, RoundImageResponse } from "./shared/protocol";
 import { ROOM_ID_PATTERN, ROUND_PARAM_PATTERN } from "./validation";
@@ -133,15 +133,21 @@ async function handleRoundImage(request: Request, env: Env, roomId: string, roun
   }
 
   const token = bearerToken(request);
-  let result: Awaited<ReturnType<typeof room.putRoundImage>>;
+  let result: RoundImageWriteResult;
   if (request.method === "PUT") {
-    // 本文を読む前に、長さのわからない送信・上限を超える送信を断る
+    // 本文を読む前に断れるものはすべて断る（認証のない送信の本文を読まない）
+    if (token === null) return writeFailure({ ok: false, status: 401, error: "unauthorized" });
+    // 長さのわからない送信・上限を超える送信
     const length = request.headers.get("Content-Length");
     if (length === null) return apiError("length_required", 411);
     if (!/^[0-9]+$/.test(length)) return apiError("bad_request", 400);
     if (Number(length) > ROUND_IMAGE_MAX_BYTES) return apiError("too_large", 413);
+    if (Number(length) === 0) return apiError("bad_request", 400);
     const type = (request.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
     if (!(ROUND_IMAGE_TYPES as readonly string[]).includes(type)) return apiError("unsupported_type", 415);
+    // トークン・問題・ルームの合計・回数の制限（本文は渡さない）
+    const denied = await room.checkRoundImageUpload(round, token, Number(length));
+    if (denied) return writeFailure(denied);
     const data = await request.arrayBuffer();
     if (data.byteLength > ROUND_IMAGE_MAX_BYTES) return apiError("too_large", 413);
     if (data.byteLength === 0) return apiError("bad_request", 400);
@@ -149,13 +155,16 @@ async function handleRoundImage(request: Request, env: Env, roomId: string, roun
   } else {
     result = await room.deleteRoundImage(round, token);
   }
-  if (!result.ok) {
-    const headers: Record<string, string> = {};
-    if (result.status === 401) headers["WWW-Authenticate"] = "Bearer";
-    if (result.retryAfter !== undefined) headers["Retry-After"] = String(result.retryAfter);
-    return apiError(result.error, result.status, headers);
-  }
+  if (!result.ok) return writeFailure(result);
   return json({ image: result.image } satisfies RoundImageResponse);
+}
+
+/** 画像の送信・削除を断った応答 */
+function writeFailure(denial: ImageWriteDenial): Response {
+  const headers: Record<string, string> = {};
+  if (denial.status === 401) headers["WWW-Authenticate"] = "Bearer";
+  if (denial.retryAfter !== undefined) headers["Retry-After"] = String(denial.retryAfter);
+  return apiError(denial.error, denial.status, headers);
 }
 
 const methodNotAllowed = () => json({ error: "method_not_allowed" } satisfies ApiErrorResponse, 405);

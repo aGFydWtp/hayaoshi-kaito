@@ -2,7 +2,7 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { ROUND_IMAGE_MAX_BYTES } from "../src/shared/constants";
+import { ROOM_IMAGES_MAX_BYTES, ROUND_IMAGE_MAX_BYTES } from "../src/shared/constants";
 import { createRoom, TestClient } from "./helpers";
 
 // 問題ごとの画像（PUT・DELETE・GET /api/rooms/:roomId/rounds/:round/image）
@@ -510,5 +510,119 @@ describe("画像の表が無いルーム（この機能より前に作られた�
     expect((await put(roomId, 1, PNG(), { token: adminToken })).status).toBe(200);
     expect((await admin.expect("state")).image).toEqual({ rev: 1 });
     admin.close();
+  });
+});
+
+describe("本文を読む前の認証", () => {
+  const CHUNK = 64 * 1024;
+  const CHUNKS = 20;
+
+  /**
+   * 64KB ずつ 20 回に分けて渡す本文（先頭は PNG のシグネチャ）。読まれた回数を数える。
+   * ランタイムは最初の 1 回分だけ先に読むことがあるので、断った送信では 2 回以下であることを確かめる
+   */
+  function countedBody(): { body: ReadableStream<Uint8Array>; pulls: () => number } {
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulls++;
+          controller.enqueue(pulls === 1 ? PNG(CHUNK) : new Uint8Array(CHUNK));
+          if (pulls >= CHUNKS) controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { body, pulls: () => pulls };
+  }
+
+  async function putCounted(roomId: string, round: number, token: string | null) {
+    const { body, pulls } = countedBody();
+    const headers: Record<string, string> = {
+      "Content-Type": "image/png",
+      "Content-Length": String(CHUNK * CHUNKS),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetchWorker(imagePath(roomId, round), { method: "PUT", headers, body });
+    return { res, pulls };
+  }
+
+  it("Authorization がなければ本文を読まずに 401", async () => {
+    const { roomId } = await createRoom();
+    const { res, pulls } = await putCounted(roomId, 1, null);
+    await expectError(res, 401, "unauthorized");
+    expect(pulls()).toBeLessThanOrEqual(2);
+  });
+
+  it("トークンが違えば本文を読まずに 403", async () => {
+    const { roomId } = await createRoom();
+    const { res, pulls } = await putCounted(roomId, 1, "wrong-token");
+    await expectError(res, 403, "forbidden");
+    expect(pulls()).toBeLessThanOrEqual(2);
+  });
+
+  it("過去の問題・回数の制限も本文を読む前に断る", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    await advance(admin, 1);
+    const past = await putCounted(roomId, 1, adminToken);
+    await expectError(past.res, 409, "not_current_round");
+    expect(past.pulls()).toBeLessThanOrEqual(2);
+    for (let i = 0; i < 10; i++) {
+      expect((await put(roomId, 2, PNG(), { token: adminToken })).status).toBe(200);
+    }
+    const limited = await putCounted(roomId, 2, adminToken);
+    await expectError(limited.res, 429, "rate_limited");
+    expect(limited.pulls()).toBeLessThanOrEqual(2);
+    admin.close();
+  });
+
+  it("正しいトークンなら本文をすべて読んで保存する", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const { res, pulls } = await putCounted(roomId, 1, adminToken);
+    expect(res.status).toBe(200);
+    expect(pulls()).toBe(CHUNKS);
+    const got = await fetchWorker(imagePath(roomId, 1));
+    expect(got.headers.get("Content-Length")).toBe(String(CHUNK * CHUNKS));
+    await got.body?.cancel();
+  });
+});
+
+describe("ルームの画像の合計の上限", () => {
+  it("上限は 30MB", () => {
+    expect(ROOM_IMAGES_MAX_BYTES).toBe(30 * 1024 * 1024);
+  });
+
+  /** 過去の問題（第 1〜n 問）の画像として、合計 total バイトを直接置き、第 n+1 問を現在の問題にする */
+  async function fillPastRounds(roomId: string, total: number): Promise<number> {
+    const per = ROUND_IMAGE_MAX_BYTES;
+    const n = Math.ceil(total / per);
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, state) => {
+      const sql = state.storage.sql;
+      sql.exec("UPDATE questions SET status = 'published' WHERE round = 1");
+      for (let r = 1; r <= n; r++) {
+        if (r > 1) sql.exec("INSERT INTO questions (round, status, created_at) VALUES (?, 'published', 0)", r);
+        const size = r < n ? per : total - per * (n - 1);
+        sql.exec(
+          "INSERT INTO round_images (round, rev, type, data, updated_at) VALUES (?, 1, 'image/png', zeroblob(?), 0)",
+          r,
+          size,
+        );
+      }
+      sql.exec("INSERT INTO questions (round, status, created_at) VALUES (?, 'open', 0)", n + 1);
+      sql.exec("UPDATE meta SET value = ? WHERE key = 'current_round'", String(n + 1));
+    });
+    return n + 1;
+  }
+
+  it("合計が上限を超える送信は 507（本文を読む前にも、読んだあとにも判定する）", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const current = await fillPastRounds(roomId, ROOM_IMAGES_MAX_BYTES - 1000);
+    await expectError(await put(roomId, current, PNG(2000), { token: adminToken }), 507, "storage_full");
+    expect((await fetchWorker(imagePath(roomId, current))).status).toBe(404);
+    // 上限までなら送れる。現在の問題の画像の差し替えは、前の画像を数えない
+    expect((await put(roomId, current, PNG(1000), { token: adminToken })).status).toBe(200);
+    expect((await put(roomId, current, PNG(1000), { token: adminToken })).status).toBe(200);
+    await expectError(await put(roomId, current, PNG(1001), { token: adminToken }), 507, "storage_full");
   });
 });

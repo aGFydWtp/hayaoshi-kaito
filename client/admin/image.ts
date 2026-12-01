@@ -1,5 +1,5 @@
 // 主催者画面: 問題の画像を縮めて送る・消す（バイト列は WebSocket ではなく HTTP で送る。src/index.ts）
-import { ROUND_IMAGE_MAX_BYTES } from "../../src/shared/constants";
+import { ROOM_IMAGES_MAX_BYTES, ROUND_IMAGE_MAX_BYTES } from "../../src/shared/constants";
 
 /** 送る画像の長い辺の上限（px） */
 const MAX_EDGE = 1600;
@@ -8,6 +8,18 @@ const QUALITIES = [0.85, 0.75, 0.65, 0.55, 0.45];
 
 /** 画面に出すメッセージを持つエラー */
 export class ImageError extends Error {}
+
+/**
+ * 画像を読み込む。写真の向き（EXIF の Orientation）に合わせて回す。
+ * imageOrientation: "from-image" を知らない古いブラウザは例外を投げるので、そのときは指定せずに読み直す
+ */
+async function decode(file: Blob): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    return await createImageBitmap(file);
+  }
+}
 
 function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
@@ -20,7 +32,7 @@ function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null
 export async function prepareImage(file: Blob): Promise<Blob> {
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(file);
+    bitmap = await decode(file);
   } catch {
     throw new ImageError("画像を読み込めませんでした。JPEG・PNG・WebP の画像を選んでください");
   }
@@ -38,7 +50,9 @@ export async function prepareImage(file: Blob): Promise<Blob> {
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     for (const q of QUALITIES) {
       const blob = await toJpeg(canvas, q);
-      if (blob && blob.size <= ROUND_IMAGE_MAX_BYTES) return blob;
+      // 書き出せなかった（大きすぎるキャンバスなど）ときは、画質を下げても変わらない
+      if (!blob) throw new ImageError("画像を変換できませんでした。別の画像を選んでください");
+      if (blob.size <= ROUND_IMAGE_MAX_BYTES) return blob;
     }
     throw new ImageError("画像が大きすぎます。別の画像を選んでください");
   } finally {
@@ -60,6 +74,8 @@ function failureMessage(status: number): string {
       return "画像が大きすぎます。別の画像を選んでください";
     case 415:
       return "JPEG・PNG・WebP の画像を選んでください";
+    case 507:
+      return `このルームの画像の合計が上限（${ROOM_IMAGES_MAX_BYTES / 1024 / 1024}MB）に達したため、これ以上画像を追加できません`;
     case 429:
       return "画像の送信が多すぎます。少し待ってから再度お試しください";
     default:

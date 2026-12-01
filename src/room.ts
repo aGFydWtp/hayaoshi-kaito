@@ -1,6 +1,12 @@
 // biome-ignore-all lint/correctness/noVoidTypeReturn: void のメソッドで `return this.sendError(...)` として早期に抜ける書き方をそろえて使う
 import { DurableObject } from "cloudflare:workers";
-import { HEARTBEAT_PING, HEARTBEAT_PONG, ROUND_IMAGE_MAX_BYTES, type RoundImageType } from "./shared/constants";
+import {
+  HEARTBEAT_PING,
+  HEARTBEAT_PONG,
+  ROOM_IMAGES_MAX_BYTES,
+  ROUND_IMAGE_MAX_BYTES,
+  type RoundImageType,
+} from "./shared/constants";
 import type {
   AckMessage,
   AdminState,
@@ -104,18 +110,22 @@ export type RoundImageWriteResult =
   | { ok: true; image: RoundImage | null }
   | {
       ok: false;
-      status: 401 | 403 | 404 | 409 | 413 | 415 | 429;
+      status: 401 | 403 | 404 | 409 | 413 | 415 | 429 | 507;
       error:
         | "unauthorized"
         | "forbidden"
         | "not_found"
         | "not_current_round"
         | "too_large"
+        | "storage_full"
         | "unsupported_type"
         | "rate_limited";
       /** 429 のとき、次に送れるまでの秒数 */
       retryAfter?: number;
     };
+
+/** 画像の送信・削除を断る理由 */
+export type ImageWriteDenial = Extract<RoundImageWriteResult, { ok: false }>;
 
 /** 配信する画像 */
 export interface StoredRoundImage {
@@ -235,8 +245,18 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
+   * 画像の送信を受け付けるかを、本文を受け取る前に判定する（Worker はこれが通ってから本文を読む）。
+   * size は Content-Length の値。判定の順: ルーム → 認証 → 問題 → 現在の問題か → 大きさ → ルームの合計 → 回数の制限
+   */
+  async checkRoundImageUpload(round: number, token: string | null, size: number): Promise<ImageWriteDenial | null> {
+    const denied = await this.authorizeImageWrite(round, token);
+    if (denied) return denied;
+    return this.uploadDenial(round, size, false);
+  }
+
+  /**
    * 現在の問題の画像を置き換える。token は Authorization: Bearer の値（なければ null）。
-   * 判定の順: ルーム → 認証 → 問題 → 現在の問題か → 中身の形式 → 回数の制限。大きさは Worker が先に確かめる
+   * 本文を受け取ったあとも checkRoundImageUpload と同じ判定をやり直し（間に状態が変わりうる）、中身の形式を確かめる
    */
   async putRoundImage(round: number, token: string | null, data: ArrayBuffer): Promise<RoundImageWriteResult> {
     const denied = await this.authorizeImageWrite(round, token);
@@ -245,14 +265,9 @@ export class Room extends DurableObject<Env> {
     if (bytes.byteLength > ROUND_IMAGE_MAX_BYTES) return { ok: false, status: 413, error: "too_large" };
     const type = sniffImageType(bytes);
     if (type === null) return { ok: false, status: 415, error: "unsupported_type" };
+    const rejected = this.uploadDenial(round, bytes.byteLength, true);
+    if (rejected) return rejected;
     const now = Date.now();
-    this.imageUploads = this.imageUploads.filter((t) => now - t < IMAGE_UPLOAD_WINDOW_MS);
-    if (this.imageUploads.length >= IMAGE_UPLOAD_LIMIT) {
-      const oldest = this.imageUploads[0] ?? now;
-      const retryAfter = Math.max(1, Math.ceil((oldest + IMAGE_UPLOAD_WINDOW_MS - now) / 1000));
-      return { ok: false, status: 429, error: "rate_limited", retryAfter };
-    }
-    this.imageUploads.push(now);
     const { rev } = this.sql
       .exec<{ rev: number }>(
         `INSERT INTO round_images (round, rev, type, data, updated_at) VALUES (?, 1, ?, ?, ?)
@@ -282,11 +297,33 @@ export class Room extends DurableObject<Env> {
     return { ok: true, image: null };
   }
 
+  /**
+   * 送信の大きさ・ルームの合計・回数の制限の判定。受け付けるなら null。
+   * record が true なら、受け付けた送信を回数の制限に数える
+   */
+  private uploadDenial(round: number, size: number, record: boolean): ImageWriteDenial | null {
+    if (size > ROUND_IMAGE_MAX_BYTES) return { ok: false, status: 413, error: "too_large" };
+    // ルームの画像の合計（置き換える現在の問題の画像は数えない）
+    const { total } = this.sql
+      .exec<{ total: number }>(
+        "SELECT COALESCE(SUM(length(data)), 0) AS total FROM round_images WHERE round != ? AND data IS NOT NULL",
+        round,
+      )
+      .one();
+    if (total + size > ROOM_IMAGES_MAX_BYTES) return { ok: false, status: 507, error: "storage_full" };
+    const now = Date.now();
+    this.imageUploads = this.imageUploads.filter((t) => now - t < IMAGE_UPLOAD_WINDOW_MS);
+    if (this.imageUploads.length >= IMAGE_UPLOAD_LIMIT) {
+      const oldest = this.imageUploads[0] ?? now;
+      const retryAfter = Math.max(1, Math.ceil((oldest + IMAGE_UPLOAD_WINDOW_MS - now) / 1000));
+      return { ok: false, status: 429, error: "rate_limited", retryAfter };
+    }
+    if (record) this.imageUploads.push(now);
+    return null;
+  }
+
   /** 画像の送信・削除の共通の判定。許可するなら null */
-  private async authorizeImageWrite(
-    round: number,
-    token: string | null,
-  ): Promise<Extract<RoundImageWriteResult, { ok: false }> | null> {
+  private async authorizeImageWrite(round: number, token: string | null): Promise<ImageWriteDenial | null> {
     if (!this.roomExists()) return { ok: false, status: 404, error: "not_found" };
     if (token === null || token.length === 0) return { ok: false, status: 401, error: "unauthorized" };
     // WebSocket の主催者の hello と同じ照合（ハッシュを timingSafeEqual で比べる）

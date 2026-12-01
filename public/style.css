@@ -1003,10 +1003,11 @@ html.viewer-open { overflow: hidden; }
 .viewer::backdrop { background: transparent; }
 .viewer:focus,
 .viewer:focus-visible { outline: none; }
-/* 画像を収める枠（狭い画面では画面いっぱい） */
+/* 画像を収める枠。閉じるボタンがないので、元の大きさでも画像の周りに必ず背景（閉じるためにタップする所）を残す
+ * （狭い画面は 24px、PC は下のブロックで広げる。画面と同じ縦横比の画像でも背景が残る） */
 .viewer-frame {
   position: absolute;
-  inset: 0;
+  inset: 24px;
   display: flex;
   align-items: center;
   justify-content: center;

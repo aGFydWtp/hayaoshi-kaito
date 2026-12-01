@@ -76,7 +76,7 @@ PC では、回答が 1 行に並びます。
 - Cloudflare Workers の Worker が 1 つあります（`src/index.ts`）。経路は Hono で書いています。
   - `POST /api/rooms` でルームを作り、`roomId` と `adminToken` を返します。
   - `GET /api/rooms/{roomId}/ws` の WebSocket を、そのルームの Durable Object に渡します。
-  - `/api/rooms/{roomId}/rounds/{round}/image` で問題の画像を受け渡します（`PUT` で送る・`DELETE` で消す・`GET` で読む）。送る・消すには主催者トークンを `Authorization: Bearer` で付けます。画像は 1.5MB まで、JPEG・PNG・WebP だけで、変えられるのは現在の問題だけです。
+  - `/api/rooms/{roomId}/rounds/{round}/image` で問題の画像を受け渡します（`PUT` で送る・`DELETE` で消す・`GET` で読む）。送る・消すには主催者トークンを `Authorization: Bearer` で付けます。画像は 1 枚 1.5MB まで（1 つのルームで合計 30MB まで）、JPEG・PNG・WebP だけで、変えられるのは現在の問題だけです。
   - `/r/{roomId}` と `/r/{roomId}/admin` はビルドした参加者画面（`participant.html`）と主催者画面（`admin.html`）を返します。
   - それ以外は Workers Static Assets で、ビルド結果の `dist/client/` を配信します。
 - ルームごとに Durable Object（`src/room.ts` の `Room`）が 1 つあり、問題・参加者・回答・問題の画像を SQLite ストレージに保存します。WebSocket は Hibernation API で受け付けます。期限切れのルームは Durable Object の alarm で消します。

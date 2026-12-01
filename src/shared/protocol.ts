@@ -26,6 +26,7 @@ export interface ApiErrorResponse {
     | "not_current_round"
     | "length_required"
     | "too_large"
+    | "storage_full"
     | "unsupported_type"
     | "rate_limited";
 }
@@ -35,7 +36,9 @@ export interface ApiErrorResponse {
  * - PUT（本文は画像のバイト列そのまま。Content-Type は image/jpeg・image/png・image/webp）
  *   → 200 RoundImageResponse。主催者トークンを Authorization: Bearer で送る。
  *   変更できるのは現在の問題だけ（過去の問題は 409 not_current_round）。上限は ROUND_IMAGE_MAX_BYTES（413 too_large）。
- *   中身が JPEG・PNG・WebP でなければ 415 unsupported_type。1 ルームにつき 1 分間に 10 回まで（429 rate_limited）
+ *   中身が JPEG・PNG・WebP でなければ 415 unsupported_type。1 ルームにつき 1 分間に 10 回まで（429 rate_limited）。
+ *   ルームの画像の合計が ROOM_IMAGES_MAX_BYTES を超えるなら 507 storage_full。
+ *   Authorization がなければ本文を読まずに 401、トークンなどの判定も本文を読む前に行う
  * - DELETE → 200 RoundImageResponse（image: null）。認証・現在の問題の条件は PUT と同じ
  * - GET → 画像のバイト列（中身から判定した Content-Type）。画像がなければ 404。
  *   ?v={rev} が今の rev と一致すれば 1 年 immutable でキャッシュさせる
