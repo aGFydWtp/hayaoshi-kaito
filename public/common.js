@@ -262,7 +262,11 @@ function svgIcon(size, attrs, shapes) {
     focusable: "false",
     ...attrs,
   };
-  return svgEl("svg", base, shapes.map(([tag, shapeAttrs]) => svgEl(tag, shapeAttrs)));
+  return svgEl(
+    "svg",
+    base,
+    shapes.map(([tag, shapeAttrs]) => svgEl(tag, shapeAttrs)),
+  );
 }
 
 export const icons = {
@@ -276,7 +280,8 @@ export const icons = {
   /** 一覧の ○（28px） */
   maru: () => svgIcon(28, { "stroke-width": 3.5 }, [["circle", { cx: 14, cy: 14, r: 10 }]]),
   /** 一覧の ×（28px） */
-  batsu: () => svgIcon(28, { "stroke-width": 3.5, "stroke-linecap": "square" }, [["path", { d: "M7 7l14 14M21 7L7 21" }]]),
+  batsu: () =>
+    svgIcon(28, { "stroke-width": 3.5, "stroke-linecap": "square" }, [["path", { d: "M7 7l14 14M21 7L7 21" }]]),
   /** 判定ボタンの ○（22px） */
   maruSmall: () => svgIcon(22, { "stroke-width": 3 }, [["circle", { cx: 11, cy: 11, r: 7.5 }]]),
   /** コピー（22px） */
@@ -287,7 +292,9 @@ export const icons = {
     ]),
   /** 保存（ダウンロード、22px） */
   download: () =>
-    svgIcon(22, { "stroke-width": 2, "stroke-linecap": "square" }, [["path", { d: "M11 3v10M6.5 8.5L11 13l4.5-4.5M3.5 15v3.5h15V15" }]]),
+    svgIcon(22, { "stroke-width": 2, "stroke-linecap": "square" }, [
+      ["path", { d: "M11 3v10M6.5 8.5L11 13l4.5-4.5M3.5 15v3.5h15V15" }],
+    ]),
   /** 問題切替の ▾（16px。PC では CSS で大きくする） */
   chevron: () =>
     svgIcon(16, { "stroke-width": 2.25, "stroke-linecap": "square" }, [["path", { d: "M3.5 6l4.5 4.5L12.5 6" }]]),
@@ -307,7 +314,9 @@ function markCell(mark) {
     return el("span", { className: "mark mark-correct", attrs: { role: "img", "aria-label": "正解" } }, [icons.maru()]);
   }
   if (mark === "wrong") {
-    return el("span", { className: "mark mark-wrong", attrs: { role: "img", "aria-label": "不正解" } }, [icons.batsu()]);
+    return el("span", { className: "mark mark-wrong", attrs: { role: "img", "aria-label": "不正解" } }, [
+      icons.batsu(),
+    ]);
   }
   return el("span", { className: "mark mark-none", attrs: { role: "img", "aria-label": "未判定" } });
 }
@@ -330,7 +339,11 @@ export function answersList(rows, { highlight, actions, className } = {}) {
     const li = el("li", { className: mine ? "mine" : "", attrs: mine ? { "aria-current": "true" } : {} }, [
       el("span", { className: rankClass, text: rank }, [el("span", { className: "visually-hidden", text: "位" })]),
       el("div", { className: "who" }, [
-        el("div", { className: "name", text: r.name }, mine ? [el("span", { className: "visually-hidden", text: "（あなた）" })] : []),
+        el(
+          "div",
+          { className: "name", text: r.name },
+          mine ? [el("span", { className: "visually-hidden", text: "（あなた）" })] : [],
+        ),
         el("div", { className: "answer", text: r.answer }),
       ]),
       actions ? actions(r) : markCell(r.mark),
@@ -351,7 +364,12 @@ export const ANSWER_MAX = 200;
 
 /** cleanName（FR-9）と同じ整形後のコードポイント数: 制御文字は空白に、Cf は除去、前後の空白を除く */
 export function nameLength(value) {
-  return [...value.replace(/\p{Cc}/gu, " ").replace(/\p{Cf}/gu, "").trim()].length;
+  return [
+    ...value
+      .replace(/\p{Cc}/gu, " ")
+      .replace(/\p{Cf}/gu, "")
+      .trim(),
+  ].length;
 }
 
 /** cleanAnswer（FR-14）と同じ整形後のコードポイント数 */

@@ -336,7 +336,10 @@ function renderAnswerForm() {
 function renderPending() {
   return [
     roundTitle(),
-    el("div", { className: "section" }, [el("p", { className: "sending", text: "送信中…" }), answerCard(pending.answer)]),
+    el("div", { className: "section" }, [
+      el("p", { className: "sending", text: "送信中…" }),
+      answerCard(pending.answer),
+    ]),
     noticeEl(),
   ];
 }

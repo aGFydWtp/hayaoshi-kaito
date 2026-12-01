@@ -19,9 +19,7 @@ describe("HTTP エンドポイント", () => {
     expect(body.adminToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     await runInDurableObject(env.ROOM.getByName(body.roomId), (_instance, state) => {
-      const rows = state.storage.sql
-        .exec<{ key: string; value: string }>("SELECT key, value FROM meta")
-        .toArray();
+      const rows = state.storage.sql.exec<{ key: string; value: string }>("SELECT key, value FROM meta").toArray();
       const values = rows.map((r) => r.value);
       expect(values).not.toContain(body.adminToken);
       const hash = rows.find((r) => r.key === "admin_token_hash")?.value;

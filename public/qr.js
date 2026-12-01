@@ -78,43 +78,51 @@ export function qrBlock(url, roomId) {
   }
 
   // アイコンだけのボタン。名前は aria-label と title で示す
-  const copyButton = el("button", {
-    className: "icon-button",
-    attrs: { type: "button", "aria-label": "QRコードをコピー", title: "QRコードをコピー" },
-    onClick: async () => {
-      say("");
-      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
-        say(FALLBACK_MESSAGE);
-        return;
-      }
-      try {
-        // Safari でユーザー操作の扱いを保つため、Blob の Promise をそのまま渡す
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": toPngBlob(exported()) })]);
-        say("コピーしました");
-      } catch {
-        say(FALLBACK_MESSAGE);
-      }
+  const copyButton = el(
+    "button",
+    {
+      className: "icon-button",
+      attrs: { type: "button", "aria-label": "QRコードをコピー", title: "QRコードをコピー" },
+      onClick: async () => {
+        say("");
+        if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+          say(FALLBACK_MESSAGE);
+          return;
+        }
+        try {
+          // Safari でユーザー操作の扱いを保つため、Blob の Promise をそのまま渡す
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": toPngBlob(exported()) })]);
+          say("コピーしました");
+        } catch {
+          say(FALLBACK_MESSAGE);
+        }
+      },
     },
-  }, [icons.copy()]);
+    [icons.copy()],
+  );
 
-  const saveButton = el("button", {
-    className: "icon-button",
-    attrs: { type: "button", "aria-label": "QRコードを保存", title: "QRコードを保存" },
-    onClick: async () => {
-      say("");
-      try {
-        const blob = await toPngBlob(exported());
-        const href = URL.createObjectURL(blob);
-        const a = el("a", { attrs: { href, download: `hayaoshi-room-${roomId}-qr.png`, hidden: "" } });
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(href), 1000);
-      } catch {
-        say("QRコードを保存できませんでした");
-      }
+  const saveButton = el(
+    "button",
+    {
+      className: "icon-button",
+      attrs: { type: "button", "aria-label": "QRコードを保存", title: "QRコードを保存" },
+      onClick: async () => {
+        say("");
+        try {
+          const blob = await toPngBlob(exported());
+          const href = URL.createObjectURL(blob);
+          const a = el("a", { attrs: { href, download: `hayaoshi-room-${roomId}-qr.png`, hidden: "" } });
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(href), 1000);
+        } catch {
+          say("QRコードを保存できませんでした");
+        }
+      },
     },
-  }, [icons.download()]);
+    [icons.download()],
+  );
 
   return el("div", { className: "qr" }, [
     canvas,

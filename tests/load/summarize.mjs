@@ -32,7 +32,9 @@ const pct = (arr, p) => {
   return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
 };
 const stats = (arr) =>
-  arr.length ? `n=${arr.length} min=${Math.min(...arr)} p50=${pct(arr, 50)} p95=${pct(arr, 95)} max=${Math.max(...arr)} ms` : "n=0";
+  arr.length
+    ? `n=${arr.length} min=${Math.min(...arr)} p50=${pct(arr, 50)} p95=${pct(arr, 95)} max=${Math.max(...arr)} ms`
+    : "n=0";
 const tally = (arr) => arr.reduce((m, k) => ((m[k] = (m[k] || 0) + 1), m), {});
 /** number of pairs in a different relative order (0 = identical order) */
 const inversions = (order, reference) => {
@@ -56,21 +58,31 @@ if (new Set(names).size !== names.length) fail("duplicate VU names (more than on
 const fatal = recs.filter((r) => r.fatal);
 for (const r of fatal) fail(`${r.name}: ${r.fatal}`);
 const late = recs.filter((r) => r.lateForSchedule);
-if (late.length) fail(`${late.length} VU(s) were not ready at their scheduled send time (max ${Math.max(...late.map((r) => r.lateForSchedule))} ms late)`);
-if (recs.some((r) => r.waitedForOpen)) console.log("note: question was not open at start; schedule re-based on 次の問題");
-if (recs.some((r) => r.hadAnswerBefore)) console.log("note: some participants already had an answer in this round before the run");
+if (late.length)
+  fail(
+    `${late.length} VU(s) were not ready at their scheduled send time (max ${Math.max(...late.map((r) => r.lateForSchedule))} ms late)`,
+  );
+if (recs.some((r) => r.waitedForOpen))
+  console.log("note: question was not open at start; schedule re-based on 次の問題");
+if (recs.some((r) => r.hadAnswerBefore))
+  console.log("note: some participants already had an answer in this round before the run");
 const rounds = new Set(recs.map((r) => r.round).filter((x) => x != null));
-console.log(`round(s): ${[...rounds].join(",")}  allowResubmit: ${[...new Set(recs.map((r) => r.allowResubmit))].join(",")}`);
+console.log(
+  `round(s): ${[...rounds].join(",")}  allowResubmit: ${[...new Set(recs.map((r) => r.allowResubmit))].join(",")}`,
+);
 console.log(`join: ${stats(recs.map((r) => r.joinMs).filter(Number.isFinite))}`);
 
 // --- submits --------------------------------------------------------------
 const firsts = recs.map((r) => ({ r, s: r.submits.find((x) => x.label === "first") })).filter((x) => x.s);
 console.log(`first submit results: ${JSON.stringify(tally(firsts.map((x) => x.s.result)))}`);
 const others = recs.flatMap((r) => r.submits.filter((x) => x.label !== "first").map((s) => ({ r, s })));
-if (others.length) console.log(`other submits: ${JSON.stringify(tally(others.map((x) => `${x.s.label}:${x.s.result}`)))}`);
+if (others.length)
+  console.log(`other submits: ${JSON.stringify(tally(others.map((x) => `${x.s.label}:${x.s.result}`)))}`);
 const errs = recs.flatMap((r) => r.errors || r.log.filter((l) => l.ev === "error").map((l) => l.code));
 console.log(`server errors: ${JSON.stringify(tally(errs))}`);
-const closes = recs.flatMap((r) => r.log.filter((l) => l.ev === "close" && l.code !== 1000).map((l) => `${l.code}${l.reason ? ":" + l.reason : ""}`));
+const closes = recs.flatMap((r) =>
+  r.log.filter((l) => l.ev === "close" && l.code !== 1000).map((l) => `${l.code}${l.reason ? ":" + l.reason : ""}`),
+);
 if (closes.length) console.log(`unexpected closes: ${JSON.stringify(tally(closes))}`);
 for (const x of firsts) if (x.s.result !== "ack") fail(`${x.r.name}: first submit ${x.s.result}`);
 
@@ -89,20 +101,29 @@ console.log(`ack order:      ${fmt(ackOrder)}`);
 
 // --- reveal ---------------------------------------------------------------
 const withReveal = recs.filter((r) => r.revealed);
-console.log(`revealed received by ${withReveal.length}/${recs.length}  timeouts: ${recs.filter((r) => r.revealTimeout).length}`);
+console.log(
+  `revealed received by ${withReveal.length}/${recs.length}  timeouts: ${recs.filter((r) => r.revealTimeout).length}`,
+);
 if (!withReveal.length) {
   fail("no participant received the published results (host did not publish within REVEAL_TIMEOUT_MS?)");
 } else {
   const key = (lst) => JSON.stringify(lst.map((e) => [e.name, e.answer]));
   const variants = tally(withReveal.map((r) => key(r.revealed)));
-  if (Object.keys(variants).length > 1) fail(`participants received ${Object.keys(variants).length} different result lists`);
-  const canonical = withReveal.find((r) => key(r.revealed) === Object.entries(variants).sort((a, b) => b[1] - a[1])[0][0]).revealed;
+  if (Object.keys(variants).length > 1)
+    fail(`participants received ${Object.keys(variants).length} different result lists`);
+  const canonical = withReveal.find(
+    (r) => key(r.revealed) === Object.entries(variants).sort((a, b) => b[1] - a[1])[0][0],
+  ).revealed;
   const ours = new Set(names);
   const revealedOurs = canonical.filter((e) => ours.has(e.name));
   const foreign = canonical.filter((e) => !ours.has(e.name));
   const revealedNames = revealedOurs.map((e) => e.name);
-  console.log(`revealed order: ${fmt(revealedNames)}${foreign.length ? `   (+${foreign.length} other participants' answers in the list)` : ""}`);
-  console.log(`reveal spread across VUs: ${Math.max(...withReveal.map((r) => r.revealAt)) - Math.min(...withReveal.map((r) => r.revealAt))} ms`);
+  console.log(
+    `revealed order: ${fmt(revealedNames)}${foreign.length ? `   (+${foreign.length} other participants' answers in the list)` : ""}`,
+  );
+  console.log(
+    `reveal spread across VUs: ${Math.max(...withReveal.map((r) => r.revealAt)) - Math.min(...withReveal.map((r) => r.revealAt))} ms`,
+  );
 
   const dup = Object.entries(tally(revealedNames)).filter(([, n]) => n > 1);
   if (dup.length) fail(`duplicates in revealed list: ${dup.map(([n, c]) => `${n}×${c}`).join(", ")}`);
@@ -115,16 +136,20 @@ if (!withReveal.length) {
   for (const r of recs) {
     const last = [...r.submits].reverse().find((s) => s.result === "ack" && s.ackMyAnswer);
     const e = revealedOurs.find((x) => x.name === r.name);
-    if (last && e && e.answer !== last.ackMyAnswer.answer) fail(`${r.name}: revealed answer ${e.answer} != acked ${last.ackMyAnswer.answer}`);
+    if (last && e && e.answer !== last.ackMyAnswer.answer)
+      fail(`${r.name}: revealed answer ${e.answer} != acked ${last.ackMyAnswer.answer}`);
   }
   // mine flag
   for (const r of withReveal) {
     const mine = r.revealed.filter((e) => e.mine).map((e) => e.name);
     const shouldHave = r.revealed.some((e) => e.name === r.name);
-    if (shouldHave ? mine.length !== 1 || mine[0] !== r.name : mine.length !== 0) fail(`${r.name}: wrong mine flag ${JSON.stringify(mine)}`);
+    if (shouldHave ? mine.length !== 1 || mine[0] !== r.name : mine.length !== 0)
+      fail(`${r.name}: wrong mine flag ${JSON.stringify(mine)}`);
   }
 
-  console.log(`inversions vs send order: ${inversions(revealedNames, sendOrder)}   vs ack order: ${inversions(revealedNames, ackOrder)}`);
+  console.log(
+    `inversions vs send order: ${inversions(revealedNames, sendOrder)}   vs ack order: ${inversions(revealedNames, ackOrder)}`,
+  );
 
   if (scenario === "staggered" || scenario === "retry") {
     const expected = recs.map((r) => r.name); // index order = send order
@@ -135,14 +160,20 @@ if (!withReveal.length) {
   if (scenario === "retry") {
     for (const x of others) {
       if (x.s.result !== "ack") fail(`${x.r.name} ${x.s.label}: ${x.s.result}`);
-      else if (x.s.ackMyAnswer?.submitId !== x.s.submitId) fail(`${x.r.name} ${x.s.label}: ack points to ${x.s.ackMyAnswer?.submitId}`);
+      else if (x.s.ackMyAnswer?.submitId !== x.s.submitId)
+        fail(`${x.r.name} ${x.s.label}: ack points to ${x.s.ackMyAnswer?.submitId}`);
     }
   }
   if (scenario === "resubmit") {
     const re = others.filter((x) => x.s.label === "resubmit");
-    const reOk = re.filter((x) => x.s.result === "ack").sort((a, b) => sendKey(a.s) - sendKey(b.s)).map((x) => x.r.name);
+    const reOk = re
+      .filter((x) => x.s.result === "ack")
+      .sort((a, b) => sendKey(a.s) - sendKey(b.s))
+      .map((x) => x.r.name);
     if (re.some((x) => x.s.result !== "ack")) {
-      console.log(`resubmits rejected: ${JSON.stringify(tally(re.map((x) => x.s.result)))} (is 回答の送り直し allowed?)`);
+      console.log(
+        `resubmits rejected: ${JSON.stringify(tally(re.map((x) => x.s.result)))} (is 回答の送り直し allowed?)`,
+      );
     }
     const tail = revealedNames.slice(revealedNames.length - reOk.length);
     const ok = JSON.stringify(tail) === JSON.stringify(reOk);

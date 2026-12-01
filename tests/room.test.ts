@@ -415,9 +415,7 @@ describe("接続", () => {
 
   it("同時に届いた管理者 hello でも 5 接続までしか認証しない", async () => {
     const { roomId, adminToken } = await createRoom();
-    const clients = await Promise.all(
-      Array.from({ length: 7 }, () => TestClient.connect(roomId)),
-    );
+    const clients = await Promise.all(Array.from({ length: 7 }, () => TestClient.connect(roomId)));
     // hello をまとめて送り、トークン検証の await が並行する状況を作る
     for (const c of clients) c.send({ type: "hello", role: "admin", adminToken });
     const outcomes = await Promise.all(
@@ -440,7 +438,7 @@ describe("接続", () => {
     expect(msgs.some((m) => m.code === "rate_limited")).toBe(true);
   });
 
-  it("ハートビート: \"ping\" には \"pong\" が返り、レート制限にもメッセージ処理にも届かない", async () => {
+  it('ハートビート: "ping" には "pong" が返り、レート制限にもメッセージ処理にも届かない', async () => {
     const { roomId } = await createRoom();
     const c = await TestClient.participant(roomId, "c-ping");
     // バースト（10）と連続違反の上限（10）を超える数を送っても切断されない
@@ -452,7 +450,7 @@ describe("接続", () => {
     expect(c.closeInfo).toBeNull();
   });
 
-  it("ハートビート: hello より前の \"ping\" でも切断されない", async () => {
+  it('ハートビート: hello より前の "ping" でも切断されない', async () => {
     const { roomId } = await createRoom();
     const c = await TestClient.connect(roomId);
     c.sendRaw("ping");

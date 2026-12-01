@@ -10,9 +10,7 @@ describe("有効期限（alarm）", () => {
     const { roomId } = await createRoom();
     await runInDurableObject(env.ROOM.getByName(roomId), async (_i, state) => {
       const created = Number(
-        state.storage.sql
-          .exec<{ value: string }>("SELECT value FROM meta WHERE key = 'created_at'")
-          .one().value,
+        state.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'created_at'").one().value,
       );
       expect(await state.storage.getAlarm()).toBe(created + 24 * HOUR);
     });
@@ -23,10 +21,7 @@ describe("有効期限（alarm）", () => {
     const stub = env.ROOM.getByName(roomId);
     const last = Date.now() - 2 * HOUR;
     await runInDurableObject(stub, (_i, state) => {
-      state.storage.sql.exec(
-        "UPDATE meta SET value = ? WHERE key = 'last_activity_at'",
-        String(last),
-      );
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'last_activity_at'", String(last));
     });
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     await runInDurableObject(stub, async (_i, state) => {

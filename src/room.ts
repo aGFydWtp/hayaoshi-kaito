@@ -171,10 +171,7 @@ export class Room extends DurableObject<Env> {
       for (const [k, v] of meta) {
         this.sql.exec("INSERT INTO meta (key, value) VALUES (?, ?)", k, v);
       }
-      this.sql.exec(
-        "INSERT INTO questions (round, status, created_at) VALUES (1, 'open', ?)",
-        now,
-      );
+      this.sql.exec("INSERT INTO questions (round, status, created_at) VALUES (1, 'open', ?)", now);
     });
     this.lastActivityCache = now;
     await this.ctx.storage.setAlarm(now + EXPIRE_FIRST_MS);
@@ -205,10 +202,7 @@ export class Room extends DurableObject<Env> {
     if (!this.consumeRateLimit(ws)) return;
 
     if (typeof message !== "string") return this.sendError(ws, "bad_request");
-    if (
-      message.length > MAX_MESSAGE_BYTES ||
-      new TextEncoder().encode(message).byteLength > MAX_MESSAGE_BYTES
-    ) {
+    if (message.length > MAX_MESSAGE_BYTES || new TextEncoder().encode(message).byteLength > MAX_MESSAGE_BYTES) {
       return this.sendError(ws, "bad_request");
     }
     let parsed: unknown;
@@ -443,12 +437,7 @@ export class Room extends DurableObject<Env> {
     // 自分自身と同じ正規化名（大文字小文字の違いなど）は許可する（FR-11）
     if (this.isNameTaken(normalized, att.pid)) return this.sendError(ws, "name_taken");
 
-    this.sql.exec(
-      "UPDATE participants SET name = ?, normalized_name = ? WHERE id = ?",
-      name,
-      normalized,
-      att.pid,
-    );
+    this.sql.exec("UPDATE participants SET name = ?, normalized_name = ? WHERE id = ?", name, normalized, att.pid);
     const shared = this.sharedParticipantView();
     this.send(ws, this.participantState(att, shared));
     this.send(ws, { type: "ack", for: "rename" });
@@ -487,11 +476,7 @@ export class Room extends DurableObject<Env> {
       return;
     }
     const existing = this.sql
-      .exec<{ seq: number }>(
-        "SELECT seq FROM answers WHERE round = ? AND client_id = ?",
-        round as number,
-        att.clientId,
-      )
+      .exec<{ seq: number }>("SELECT seq FROM answers WHERE round = ? AND client_id = ?", round as number, att.clientId)
       .toArray()[0];
 
     // 4. 現在の問題でない、または公開済み
@@ -560,11 +545,7 @@ export class Room extends DurableObject<Env> {
     }
     const nextRound = current.round + 1;
     this.ctx.storage.transactionSync(() => {
-      this.sql.exec(
-        "INSERT INTO questions (round, status, created_at) VALUES (?, 'open', ?)",
-        nextRound,
-        Date.now(),
-      );
+      this.sql.exec("INSERT INTO questions (round, status, created_at) VALUES (?, 'open', ?)", nextRound, Date.now());
       this.setMeta("current_round", String(nextRound));
     });
     // 全管理者接続の表示中ラウンドを新しい問題に切り替える（FR-5）
@@ -579,9 +560,7 @@ export class Room extends DurableObject<Env> {
     if (!Number.isSafeInteger(seq) || !(mark === "correct" || mark === "wrong" || mark === null)) {
       return this.sendError(ws, "bad_request");
     }
-    const row = this.sql
-      .exec<{ round: number }>("SELECT round FROM answers WHERE seq = ?", seq as number)
-      .toArray()[0];
+    const row = this.sql.exec<{ round: number }>("SELECT round FROM answers WHERE seq = ?", seq as number).toArray()[0];
     if (!row) return this.sendError(ws, "not_found");
     this.sql.exec("UPDATE answers SET mark = ? WHERE seq = ?", mark, seq as number);
     const current = this.currentQuestion();
@@ -601,9 +580,7 @@ export class Room extends DurableObject<Env> {
   private handleGetRound(ws: WebSocket, att: Attachment, msg: Msg): void {
     const round = msg.round;
     if (!Number.isSafeInteger(round)) return this.sendError(ws, "bad_request");
-    const exists = this.sql
-      .exec("SELECT 1 FROM questions WHERE round = ?", round as number)
-      .toArray().length;
+    const exists = this.sql.exec("SELECT 1 FROM questions WHERE round = ?", round as number).toArray().length;
     if (!exists) return this.sendError(ws, "not_found");
     const next: Attachment = { ...att, viewRound: round as number };
     ws.serializeAttachment(next);
@@ -635,10 +612,7 @@ export class Room extends DurableObject<Env> {
     const me =
       att.pid != null
         ? (this.sql
-            .exec<{ pid: number; name: string }>(
-              "SELECT id AS pid, name FROM participants WHERE id = ?",
-              att.pid,
-            )
+            .exec<{ pid: number; name: string }>("SELECT id AS pid, name FROM participants WHERE id = ?", att.pid)
             .toArray()[0] ?? null)
         : null;
     const my =
@@ -683,9 +657,7 @@ export class Room extends DurableObject<Env> {
       )
       .toArray();
     const viewRound =
-      att.viewRound != null && att.viewRound >= 1 && att.viewRound <= current.round
-        ? att.viewRound
-        : current.round;
+      att.viewRound != null && att.viewRound >= 1 && att.viewRound <= current.round ? att.viewRound : current.round;
     return {
       type: "state",
       roomId: this.getMeta("room_id"),
@@ -818,17 +790,11 @@ export class Room extends DurableObject<Env> {
   // ------------------------------------------------------------------
 
   private roomExists(): boolean {
-    return (
-      this.sql
-        .exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'")
-        .toArray().length > 0
-    );
+    return this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length > 0;
   }
 
   private getMeta(key: string): string | null {
-    const row = this.sql
-      .exec<{ value: string }>("SELECT value FROM meta WHERE key = ?", key)
-      .toArray()[0];
+    const row = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = ?", key).toArray()[0];
     return row ? row.value : null;
   }
 
@@ -884,9 +850,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private openSockets(except: WebSocket): WebSocket[] {
-    return this.ctx
-      .getWebSockets()
-      .filter((s) => s !== except && s.readyState === WebSocket.OPEN);
+    return this.ctx.getWebSockets().filter((s) => s !== except && s.readyState === WebSocket.OPEN);
   }
 
   private authedSockets(role: Role): WebSocket[] {
@@ -903,12 +867,7 @@ function getAttachment(ws: WebSocket): Attachment {
 }
 
 function isMsg(v: unknown): v is Msg {
-  return (
-    typeof v === "object" &&
-    v !== null &&
-    !Array.isArray(v) &&
-    typeof (v as { type?: unknown }).type === "string"
-  );
+  return typeof v === "object" && v !== null && !Array.isArray(v) && typeof (v as { type?: unknown }).type === "string";
 }
 
 /** SHA-256 の 16 進文字列 */

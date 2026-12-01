@@ -30,7 +30,11 @@ test("使い方の 2 つの節と作成ボタンを表示する", async ({ page,
   const join = page.getByRole("region", { name: "参加者の使い方" });
   await expect(host).toBeVisible();
   await expect(join).toBeVisible();
-  await expect(host.locator(".howto-title")).toHaveText(["ルームを作る", "URL か QR を参加者に共有", "回答が届いた順に並ぶ"]);
+  await expect(host.locator(".howto-title")).toHaveText([
+    "ルームを作る",
+    "URL か QR を参加者に共有",
+    "回答が届いた順に並ぶ",
+  ]);
   await expect(join.locator(".howto-title")).toHaveText([
     "QR を読み取るか URL を開く",
     "名前を入れて回答を送る",

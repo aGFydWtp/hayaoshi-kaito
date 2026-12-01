@@ -122,13 +122,18 @@ const wordmarkDir = path.join(fontsDir, "ibm-plex-sans-jp");
 await freshDir(wordmarkDir);
 const tmp = await mkdtemp(path.join(os.tmpdir(), "wordmark-"));
 const subsetFile = path.join(tmp, "ibm-plex-sans-jp-wordmark-700.woff2");
-execFileSync(process.env.PYTHON || "python3", [
-  "-m", "fontTools.subset",
-  path.join(plexPkg, "files", "ibm-plex-sans-jp-japanese-700-normal.woff2"),
-  `--text=${chars.join("")}`,
-  "--flavor=woff2",
-  `--output-file=${subsetFile}`,
-], { stdio: "inherit" });
+execFileSync(
+  process.env.PYTHON || "python3",
+  [
+    "-m",
+    "fontTools.subset",
+    path.join(plexPkg, "files", "ibm-plex-sans-jp-japanese-700-normal.woff2"),
+    `--text=${chars.join("")}`,
+    "--flavor=woff2",
+    `--output-file=${subsetFile}`,
+  ],
+  { stdio: "inherit" },
+);
 const wordmarkName = await writeHashed(wordmarkDir, subsetFile);
 await rm(tmp, { recursive: true, force: true });
 await copyFile(path.join(plexPkg, "LICENSE"), path.join(wordmarkDir, "OFL.txt"));

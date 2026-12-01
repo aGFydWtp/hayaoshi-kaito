@@ -287,7 +287,15 @@ describe("静的アセット（Worker を経由した場合）", () => {
 
   it("HTML・CSS・ハッシュなしの JS は毎回再検証させる", async () => {
     const { roomId } = await createRoom();
-    for (const path of ["/", "/style.css", "/participant.js", "/admin.js", "/common.js", `/r/${roomId}`, `/r/${roomId}/admin`]) {
+    for (const path of [
+      "/",
+      "/style.css",
+      "/participant.js",
+      "/admin.js",
+      "/common.js",
+      `/r/${roomId}`,
+      `/r/${roomId}/admin`,
+    ]) {
       const res = await fetchWorker(path);
       expect(res.headers.get("Cache-Control"), path).toBe("public, max-age=0, must-revalidate");
       expect(res.headers.get("ETag"), path).toBeTruthy();

@@ -56,7 +56,10 @@ if (!["staggered", "burst", "resubmit", "retry"].includes(SCENARIO)) {
 const WS_URL = `${TARGET.replace(/^http/, "ws")}/api/rooms/${ROOM_ID}/ws`;
 
 function parseList(s) {
-  return s.split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0);
+  return s
+    .split(",")
+    .map((x) => Number(x.trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
 }
 
 // VU numbering: one Artillery worker process runs all VUs (see run.sh), so a module counter is unique.
@@ -303,7 +306,8 @@ async function participant(context, events) {
 async function finish(conn, round, rec, events) {
   rec.waitingRevealSince = Date.now();
   const pub = await conn.waitFor(
-    (m) => m.type === "state" && m.question.round === round && m.question.status === "published" && Array.isArray(m.results),
+    (m) =>
+      m.type === "state" && m.question.round === round && m.question.status === "published" && Array.isArray(m.results),
     REVEAL_TIMEOUT_MS,
   );
   if (pub) {
@@ -325,6 +329,9 @@ function write(rec) {
 
 module.exports = {
   participant(context, events, done) {
-    participant(context, events).then(() => done(), (e) => done(e));
+    participant(context, events).then(
+      () => done(),
+      (e) => done(e),
+    );
   },
 };

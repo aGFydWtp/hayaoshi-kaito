@@ -1,4 +1,11 @@
-import { type APIRequestContext, type Browser, type BrowserContext, expect, type Page, type TestInfo } from "@playwright/test";
+import {
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 
 /** API でルームを作る（画面を通さずに参加者・主催者の画面を開くため） */
 export async function createRoom(request: APIRequestContext): Promise<{ roomId: string; adminToken: string }> {
@@ -20,7 +27,10 @@ export function adminPath(roomId: string, adminToken: string): string {
  * テストのプロジェクト設定（画面幅など）と同じ設定で、別の端末にあたる新しいコンテキストを作る。
  * browser.newContext() は設定の use を引き継がないため、明示的に渡す
  */
-export async function newDevice(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
+export async function newDevice(
+  browser: Browser,
+  testInfo: TestInfo,
+): Promise<{ context: BrowserContext; page: Page }> {
   const use = testInfo.project.use;
   const context = await browser.newContext({
     baseURL: use.baseURL,

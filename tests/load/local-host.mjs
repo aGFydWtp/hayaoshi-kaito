@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const target = (args.shift() || "").replace(/\/+$/, "");
 const opt = (k, d) => {
   const i = args.indexOf(`--${k}`);
-  return i >= 0 ? args[i + 1] ?? true : d;
+  return i >= 0 ? (args[i + 1] ?? true) : d;
 };
 if (!target) {
   console.error("usage: node tests/load/local-host.mjs <target-base-url> [options]");
