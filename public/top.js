@@ -8,6 +8,9 @@ const participantInput = document.getElementById("participant-url");
 const adminInput = document.getElementById("admin-url");
 const openAdmin = document.getElementById("open-admin");
 const participantQr = document.getElementById("participant-qr");
+const createRow = document.getElementById("create-row");
+const howto = document.getElementById("howto");
+const resultHeading = document.getElementById("result-heading");
 
 createButton.addEventListener("click", async () => {
   createButton.disabled = true;
@@ -29,8 +32,11 @@ createButton.addEventListener("click", async () => {
       // QR が描けなくても URL のコピーは使えるので、ルーム作成の失敗としては扱わない
       participantQr.replaceChildren();
     }
+    // 作成後は結果だけを見せる（作成ボタン・使い方は隠す）。読み上げのため見出しへフォーカスを移す
     resultEl.hidden = false;
-    createButton.hidden = true;
+    createRow.hidden = true;
+    howto.hidden = true;
+    resultHeading.focus();
   } catch {
     errorEl.textContent = "ルームを作成できませんでした。時間をおいて再度お試しください";
     errorEl.hidden = false;

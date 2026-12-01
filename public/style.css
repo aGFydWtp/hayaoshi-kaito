@@ -124,7 +124,7 @@ body[data-view="name"] .site-header {
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  padding-top: 40px;
+  padding-top: 28px;
   padding-bottom: 18px;
 }
 .hero .brand,
@@ -269,12 +269,6 @@ select:disabled {
 .block.secondary { min-height: 52px; letter-spacing: 0.06em; }
 
 .stack { display: flex; flex-direction: column; gap: 10px; }
-.field { display: flex; flex-direction: column; gap: 6px; }
-
-/* URL の下にコピーボタン（URL を狭めない） */
-.copy-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-/* 「コピーしました」に変わっても幅が変わらないようにする */
-.copy-row button { flex-shrink: 0; min-width: 158px; min-height: 52px; }
 
 .button-row { display: flex; gap: 8px; }
 .button-row > * { flex: 1 1 0; min-height: 52px; }
@@ -292,13 +286,301 @@ main > .error,
 .hint svg { margin-top: 6px; }
 
 /* ------------------------------------------------------------------
- * トップページ（ルーム作成）
+ * トップページ（ルーム作成・使い方・作成結果）
  * ------------------------------------------------------------------ */
 
-.create { gap: 18px; padding-top: 22px; }
-.create-result { gap: 18px; }
+/* 画面幅で出し分ける文（PC は 960px 以上で desk-only を出す） */
+.desk-only { display: none; }
+
+.top-create { padding-top: 24px; }
+.top-note { color: var(--muted); }
+
+/* 使い方: 手順の番号・見出し・説明、必要なら画面の見本（装飾。aria-hidden） */
+.howto { display: flex; flex-direction: column; gap: 20px; }
+.howto-host { padding-top: 28px; }
+.howto-join { padding-top: 48px; padding-bottom: 16px; }
+.howto h2 { font-size: 24px; }
+.howto-steps { display: flex; flex-direction: column; gap: 24px; margin: 0; padding: 0; list-style: none; }
+.howto-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px 10px;
+  align-items: baseline;
+}
+.howto-num {
+  font-family: var(--font-num);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  text-align: right;
+}
+.howto-text { min-width: 0; }
+.howto-title { font-size: 20px; font-weight: 700; line-height: 1.4; }
+.howto-desc { margin-top: 2px; color: var(--muted); }
+.howto-step > .mini { grid-column: 1 / -1; }
+
+/* 画面の見本（主催者のボード・参加者の画面）。アニメーションのどの段階でも大きさは変わらない */
+.mini {
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: var(--surface);
+  line-height: 1.2;
+}
+.mini svg { display: block; flex-shrink: 0; }
+.mini-board { display: flex; flex-direction: column; gap: 6px; padding: 14px; }
+.mini-board-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mini-picker {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.mini-picker .num { margin: 0 0.06em; }
+.mini-count { white-space: nowrap; }
+/* 回答数 0〜3 を同じ場所に重ね、表示する数字だけを切り替える */
+.mini-count-digits { position: relative; display: inline-block; width: 0.62em; height: 1em; vertical-align: -0.12em; }
+.mini-count-digits > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-family: var(--font-num);
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0;
+}
+.mini-count-digits > .mini-c3 { opacity: 1; }
+.mini-rows { display: flex; flex-direction: column; }
+.mini-row,
+.mini-result {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.mini-row:last-child,
+.mini-result:last-child { border-bottom: 0; }
+.mini-rank { font-family: var(--font-num); font-size: 28px; font-weight: 600; line-height: 1; color: var(--accent); }
+.mini-who { min-width: 0; }
+.mini-name,
+.mini-answer { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mini-name { color: var(--muted); }
+.mini-answer { font-size: 20px; font-weight: 700; }
+.mini-marks { display: flex; gap: 4px; }
+.mini-mark,
+.mini-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.mini-mark { width: 36px; }
+.mini-mark.is-maru { border-color: var(--maru); background: var(--maru); color: var(--surface); }
+.mini-mark.is-batsu { border-color: var(--batsu); background: var(--batsu); color: var(--surface); }
+.mini-clear { width: 58px; font-weight: 700; }
+.mini-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 4px; }
+.mini-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  font-weight: 700;
+}
+.mini-btn-primary { background: var(--accent); color: var(--surface); letter-spacing: 0.04em; box-shadow: 2px 2px 0 var(--ink); }
+.mini-btn-disabled { border-color: var(--rule); background: var(--disabled-bg); color: var(--muted); }
+
+.mini-phone { display: flex; flex-direction: column; }
+.mini-phone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 2px solid var(--ink);
+  font-weight: 700;
+}
+.mini-brand { display: flex; align-items: center; gap: 8px; font-family: var(--font-wordmark); }
+.mini-brand img { display: block; width: 14px; height: 14px; }
+.mini-phone-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; }
+.mini-round { display: flex; align-items: baseline; gap: 4px; font-weight: 700; line-height: 1.3; }
+.mini-round .num { font-size: 40px; line-height: 0.9; letter-spacing: -0.04em; }
+/* 状態ごとの画面を同じマスに重ねる（大きさは一番大きい状態で決まる） */
+.mini-stack { display: grid; }
+.mini-layer { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 10px; }
+.mini-form { gap: 8px; opacity: 0; }
+.mini-label { font-weight: 700; }
+.mini-input {
+  display: flex;
+  align-items: center;
+  height: 64px;
+  padding: 0 12px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  font-size: 22px;
+  font-weight: 700;
+}
+.mini-send { letter-spacing: 0.2em; }
+.mini-done { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; }
+.mini-card { display: block; border: 2px solid var(--ink); border-radius: 6px; }
+.mini-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+}
+.mini-card-head > :first-child { font-weight: 700; }
+.mini-card-answer {
+  display: block;
+  padding: 12px 12px 14px;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.mini-results { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.mini-results .mini-layer.mini-w { opacity: 0; }
+.mini-result-list { gap: 0; }
+.mini-result { grid-template-columns: 22px minmax(0, 1fr) 28px; }
+.mini-result .mini-name,
+.mini-result .mini-answer { white-space: normal; }
+/* 自分の行は枠で示す */
+.mini-result.is-mine {
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+}
+.mini-result.is-mine .mini-name { color: var(--ink); font-weight: 700; }
+.mini-result-mark { display: flex; justify-content: center; }
+.mini-result-mark.is-maru { color: var(--maru); }
+.mini-result-mark.is-batsu { color: var(--batsu); }
+
+/* 作成結果 */
+.create-result { display: flex; flex-direction: column; gap: 14px; padding-top: 18px; }
+.create-result h2 { font-size: 24px; }
+.create-result h2:focus { outline: none; }
+.create-result h2:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .result-grid,
-.result-panel { display: flex; flex-direction: column; gap: 18px; }
+.result-panel { display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { line-height: 1.4; }
+/* URL とコピーを 1 行に並べる（URL は横にスクロールして全体を読める） */
+.copy-row { display: flex; gap: 8px; }
+input.url-line {
+  flex: 1 1 auto;
+  height: 52px;
+  padding: 0 12px;
+  font-family: var(--font-num);
+  font-weight: 500;
+}
+.copy-row button { flex-shrink: 0; min-height: 52px; }
+/* QR の右にコピー・保存のボタンを縦に並べる */
+.top .qr {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  align-items: start;
+  gap: 0 10px;
+}
+.top .qr-actions { flex-direction: column; }
+/* 結果メッセージで列幅が広がらないよう、幅は QR とボタンの列に合わせる */
+.top .qr-status { grid-column: 1 / -1; width: 0; min-width: 100%; min-height: 0; text-align: left; }
+.top .qr-status:not(:empty) { margin-top: 10px; }
+.open-admin-row { display: flex; }
+
+/* 画面の見本のアニメーション（主催者 6 秒・参加者 8 秒のループ）。動きを減らす設定では最後の状態で止める */
+@media (prefers-reduced-motion: no-preference) {
+  .mini-row1 { animation: mini-row1 6s ease-out infinite; }
+  .mini-row2 { animation: mini-row2 6s ease-out infinite; }
+  .mini-row3 { animation: mini-row3 6s ease-out infinite; }
+  .mini-c0 { animation: mini-c0 6s linear infinite; }
+  .mini-c1 { animation: mini-c1 6s linear infinite; }
+  .mini-c2 { animation: mini-c2 6s linear infinite; }
+  .mini-c3 { animation: mini-c3 6s linear infinite; }
+  .mini-pub { animation: mini-pub 6s linear infinite; }
+  .mini-mark1 { animation: mini-mark-maru1 6s linear infinite; }
+  .mini-mark2 { animation: mini-mark-maru2 6s linear infinite; }
+  .mini-mark3 { animation: mini-mark-batsu3 6s linear infinite; }
+
+  .mini-p2 { animation: mini-p2 8s linear infinite; }
+  .mini-p3 { animation: mini-p3 8s linear infinite; }
+  .mini-n2 { animation: mini-n2 8s linear infinite; }
+  .mini-n3 { animation: mini-n3 8s linear infinite; }
+  .mini-f { animation: mini-f 8s linear infinite; }
+  .mini-ftext { animation: mini-ftext 8s linear infinite; }
+  .mini-sendpress { animation: mini-sendpress 8s linear infinite; }
+  .mini-d { animation: mini-d 8s linear infinite; }
+  .mini-w { animation: mini-w 8s linear infinite; }
+  .mini-r { animation: mini-r 8s linear infinite; }
+  .mini-m1 { animation: mini-m1 8s linear infinite; }
+  .mini-m2 { animation: mini-m2 8s linear infinite; }
+  .mini-m3 { animation: mini-m3 8s linear infinite; }
+}
+
+/* 主催者 手順 3: 回答が届いた順に 1 件ずつ並ぶ（回答数 0→3）→ 回答を公開 → ○× → 保持 → リセット */
+@keyframes mini-row1 { 0%, 6% { opacity: 0; transform: translateX(-16px); } 14%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; transform: none; } }
+@keyframes mini-row2 { 0%, 18% { opacity: 0; transform: translateX(-16px); } 26%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; transform: none; } }
+@keyframes mini-row3 { 0%, 30% { opacity: 0; transform: translateX(-16px); } 38%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; transform: none; } }
+@keyframes mini-c0 { 0%, 10% { opacity: 1; } 11%, 97% { opacity: 0; } 98%, 100% { opacity: 1; } }
+@keyframes mini-c1 { 0%, 10% { opacity: 0; } 11%, 22% { opacity: 1; } 23%, 100% { opacity: 0; } }
+@keyframes mini-c2 { 0%, 22% { opacity: 0; } 23%, 34% { opacity: 1; } 35%, 100% { opacity: 0; } }
+@keyframes mini-c3 { 0%, 34% { opacity: 0; } 35%, 97% { opacity: 1; } 98%, 100% { opacity: 0; } }
+@keyframes mini-pub {
+  0%, 46% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+  48%, 52% { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+  54%, 100% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+}
+@keyframes mini-mark-maru1 {
+  0%, 54% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+  58%, 92% { border-color: var(--maru); background: var(--maru); color: var(--surface); }
+  98%, 100% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+}
+@keyframes mini-mark-maru2 {
+  0%, 58% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+  62%, 92% { border-color: var(--maru); background: var(--maru); color: var(--surface); }
+  98%, 100% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+}
+@keyframes mini-mark-batsu3 {
+  0%, 62% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+  66%, 92% { border-color: var(--batsu); background: var(--batsu); color: var(--surface); }
+  98%, 100% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+}
+
+/* 参加者 手順 2・3（同期）: 結果 → 回答入力・送信 → 送信しました（公開まで）→ 結果公開 → ○×（自分の行が最後） */
+@keyframes mini-p2 { 0%, 65% { border-color: var(--ink); } 68%, 82% { border-color: var(--rule); } 86%, 100% { border-color: var(--ink); } }
+@keyframes mini-p3 { 0%, 15% { border-color: var(--ink); } 18%, 65% { border-color: var(--rule); } 68%, 100% { border-color: var(--ink); } }
+@keyframes mini-n2 { 0%, 15% { color: var(--ink); } 18%, 65% { color: var(--accent); } 68%, 82% { color: var(--muted); } 86%, 100% { color: var(--ink); } }
+@keyframes mini-n3 { 0%, 15% { color: var(--ink); } 18%, 65% { color: var(--muted); } 68%, 82% { color: var(--accent); } 86%, 100% { color: var(--ink); } }
+@keyframes mini-f { 0%, 15% { opacity: 0; } 18%, 50% { opacity: 1; } 53%, 100% { opacity: 0; } }
+@keyframes mini-ftext { 0%, 37% { opacity: 0; } 41%, 100% { opacity: 1; } }
+@keyframes mini-sendpress {
+  0%, 44% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+  45%, 48% { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+  50%, 100% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+}
+@keyframes mini-d { 0%, 15% { opacity: 1; transform: none; } 18%, 50% { opacity: 0; transform: translateY(8px); } 53%, 100% { opacity: 1; transform: none; } }
+@keyframes mini-w { 0%, 50% { opacity: 0; } 53%, 65% { opacity: 1; } 68%, 100% { opacity: 0; } }
+@keyframes mini-r { 0%, 15% { opacity: 1; } 18%, 65% { opacity: 0; } 68%, 100% { opacity: 1; } }
+@keyframes mini-m1 { 0%, 15% { opacity: 1; } 18%, 72% { opacity: 0; } 75%, 100% { opacity: 1; } }
+@keyframes mini-m2 { 0%, 15% { opacity: 1; } 18%, 75% { opacity: 0; } 78%, 100% { opacity: 1; } }
+@keyframes mini-m3 { 0%, 15% { opacity: 1; } 18%, 78% { opacity: 0; } 81%, 100% { opacity: 1; } }
 
 /* ------------------------------------------------------------------
  * QR コード
@@ -745,24 +1027,52 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   body:not(.admin) .hero h1 { font-size: 52px; line-height: 1.05; }
   body:not(.admin) .hero .lead { max-width: 34em; }
   body.top main { max-width: 1280px; padding: 0 48px 64px; }
-  body:not(.admin) .create { padding-top: 32px; }
-  body:not(.admin) #create { align-self: flex-start; width: auto; min-width: 280px; min-height: 60px; font-size: 20px; }
-  body:not(.admin) .create-result { gap: 24px; }
-  body:not(.admin) .create-result h2 { font-size: 30px; }
-  body:not(.admin) .result-grid {
-    display: grid;
-    grid-template-columns: minmax(320px, 1fr) minmax(0, 1.75fr);
-    align-items: start;
-    gap: 32px;
-  }
-  body:not(.admin) .result-panel {
-    gap: 24px;
-    padding: 24px;
-    border: 2px solid var(--ink);
-    border-radius: 6px;
-    background: var(--surface);
-  }
-  body:not(.admin) #open-admin { align-self: flex-end; max-width: 340px; min-height: 60px; font-size: 20px; }
+
+  .desk-only { display: revert; }
+  .mob-only { display: none; }
+
+  /* 作成ボタンの横に 24 時間の注意 */
+  .top-create { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; padding-top: 40px; }
+  .top-create #create { width: 340px; min-height: 60px; font-size: 20px; }
+
+  /* 使い方: 3 列。主催者は手順 1・2 を左の列に積み、手順 3 の見本を右 2 列に広げる */
+  .howto { display: block; }
+  .howto h2 { margin-bottom: 24px; }
+  .howto-host { padding-top: 56px; }
+  .howto-join { padding-top: 72px; padding-bottom: 0; }
+  .howto-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px 40px; }
+  .howto-step { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; }
+  .howto-text { display: contents; }
+  .howto-num { justify-self: start; font-size: 48px; text-align: left; }
+  .howto-title { margin-top: 12px; font-size: 22px; }
+  .howto-desc { margin-top: 6px; }
+  .howto-step > .mini { grid-column: auto; margin-top: 20px; }
+  .howto-host .howto-steps { grid-template-rows: auto 1fr; }
+  .howto-host .howto-step:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .howto-host .howto-step:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .howto-host .howto-step:nth-child(3) { grid-column: 2 / span 2; grid-row: 1 / span 2; }
+  /* 参加者: 番号・見出し・説明・見本の行を 3 列でそろえる（subgrid） */
+  .howto-join .howto-steps { grid-template-rows: repeat(4, auto); row-gap: 0; }
+  .howto-join .howto-step { grid-row: 1 / span 4; grid-template-rows: subgrid; align-content: normal; }
+  .howto-join .howto-step:first-child { grid-row: 1 / span 3; }
+  .howto-join .howto-step > .mini { align-self: stretch; min-width: 0; }
+
+  /* 作成結果: 参加者に共有（QR）と管理者用の 2 枚 */
+  .create-result { gap: 0; padding-top: 0; }
+  .create-result h2 { margin: 32px 0 24px; font-size: 30px; }
+  .result-grid { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 32px; }
+  .result-panel { border: 2px solid var(--ink); border-radius: 6px; background: var(--surface); }
+  .result-share { flex: 1 1 360px; gap: 16px; padding: 24px; }
+  .result-admin { flex: 999 1 560px; min-width: 0; gap: 24px; padding: 24px 28px 28px; }
+  .field { gap: 8px; }
+  #participant-qr { margin-top: 8px; }
+  .top .qr { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .top .qr-actions { flex-direction: row; }
+  .top .qr-status { width: auto; min-width: 0; text-align: center; }
+  .top .qr-status:not(:empty) { margin-top: 0; }
+  .open-admin-row { justify-content: flex-end; padding-top: 8px; border-top: 1px solid var(--rule); }
+  #open-admin { max-width: 340px; min-height: 60px; margin-top: 16px; gap: 12px; font-size: 20px; }
+  #open-admin svg { width: 20px; height: 20px; }
 }
 
 /* ==================================================================
