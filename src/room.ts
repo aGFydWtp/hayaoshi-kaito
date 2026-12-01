@@ -54,6 +54,7 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   invalid_answer: "回答は 1〜200 文字で入力してください",
   not_accepting: "この問題の回答受付は終了しています",
   stale_epoch: "問題がリセットされたため、この回答は受け付けませんでした",
+  reload_required: "問題がリセットされました。ページを読み込み直してから回答してください",
   already_submitted: "回答済みです（送り直しは許可されていません）",
   not_found: "対象が見つかりません",
   rate_limited: "送信が多すぎます。少し待ってから再度お試しください",
@@ -121,6 +122,7 @@ export type RoundImageWriteResult =
         | "forbidden"
         | "not_found"
         | "not_current_round"
+        | "stale_epoch"
         | "too_large"
         | "storage_full"
         | "unsupported_type"
@@ -251,20 +253,32 @@ export class Room extends DurableObject<Env> {
 
   /**
    * 画像の送信を受け付けるかを、本文を受け取る前に判定する（Worker はこれが通ってから本文を読む）。
-   * size は Content-Length の値。判定の順: ルーム → 認証 → 問題 → 現在の問題か → 大きさ → ルームの合計 → 回数の制限
+   * size は Content-Length の値。epoch は画面の state の epoch（?epoch=。省けば 0）。
+   * 判定の順: ルーム → 認証 → epoch → 問題 → 現在の問題か → 大きさ → ルームの合計 → 回数の制限
    */
-  async checkRoundImageUpload(round: number, token: string | null, size: number): Promise<ImageWriteDenial | null> {
-    const denied = await this.authorizeImageWrite(round, token);
+  async checkRoundImageUpload(
+    round: number,
+    token: string | null,
+    size: number,
+    epoch: number,
+  ): Promise<ImageWriteDenial | null> {
+    const denied = await this.authorizeImageWrite(round, token, epoch);
     if (denied) return denied;
     return this.uploadDenial(round, size, false);
   }
 
   /**
    * 現在の問題の画像を置き換える。token は Authorization: Bearer の値（なければ null）。
-   * 本文を受け取ったあとも checkRoundImageUpload と同じ判定をやり直し（間に状態が変わりうる）、中身の形式を確かめる
+   * 本文を受け取ったあとも checkRoundImageUpload と同じ判定をやり直し（間に状態が変わりうる。本文を受け取る間に
+   * 問題がリセットされたら、リセット前に選んだ画像を新しい第1問に付けない）、中身の形式を確かめる
    */
-  async putRoundImage(round: number, token: string | null, data: ArrayBuffer): Promise<RoundImageWriteResult> {
-    const denied = await this.authorizeImageWrite(round, token);
+  async putRoundImage(
+    round: number,
+    token: string | null,
+    data: ArrayBuffer,
+    epoch: number,
+  ): Promise<RoundImageWriteResult> {
+    const denied = await this.authorizeImageWrite(round, token, epoch);
     if (denied) return denied;
     const bytes = new Uint8Array(data);
     if (bytes.byteLength > ROUND_IMAGE_MAX_BYTES) return { ok: false, status: 413, error: "too_large" };
@@ -291,8 +305,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /** 現在の問題の画像を消す（なくても成功）。rev は残し、送り直したら続きの番号にする */
-  async deleteRoundImage(round: number, token: string | null): Promise<RoundImageWriteResult> {
-    const denied = await this.authorizeImageWrite(round, token);
+  async deleteRoundImage(round: number, token: string | null, epoch: number): Promise<RoundImageWriteResult> {
+    const denied = await this.authorizeImageWrite(round, token, epoch);
     if (denied) return denied;
     const changed = this.sql.exec(
       "UPDATE round_images SET type = NULL, data = NULL, updated_at = ? WHERE round = ? AND data IS NOT NULL",
@@ -329,7 +343,11 @@ export class Room extends DurableObject<Env> {
   }
 
   /** 画像の送信・削除の共通の判定。許可するなら null */
-  private async authorizeImageWrite(round: number, token: string | null): Promise<ImageWriteDenial | null> {
+  private async authorizeImageWrite(
+    round: number,
+    token: string | null,
+    epoch: number,
+  ): Promise<ImageWriteDenial | null> {
     if (!this.roomExists()) return { ok: false, status: 404, error: "not_found" };
     if (token === null || token.length === 0) return { ok: false, status: 401, error: "unauthorized" };
     // WebSocket の主催者の hello と同じ照合（ハッシュを timingSafeEqual で比べる）
@@ -338,6 +356,8 @@ export class Room extends DurableObject<Env> {
     }
     // 照合の await の間に問題が進んだり失効したりしうるので、ここから先は同期的に判定して書き込む
     if (!this.roomExists()) return { ok: false, status: 404, error: "not_found" };
+    // 画面が見ていた問題が、リセットでなくなっている
+    if (epoch !== this.epoch()) return { ok: false, status: 409, error: "stale_epoch" };
     const exists = this.sql.exec("SELECT 1 FROM questions WHERE round = ?", round).toArray().length;
     if (!exists) return { ok: false, status: 404, error: "not_found" };
     // 画像を変えられるのは現在の問題だけ（過去の問題の画像は読むだけ）
@@ -628,14 +648,17 @@ export class Room extends DurableObject<Env> {
     // 1. 名前未登録
     if (att.pid == null || !att.clientId) return this.sendError(ws, "not_joined");
     const { round, submitId } = msg;
-    // epoch がない submit（この機能より前の画面）はリセット前の 0 とみなす
-    const epoch = msg.epoch ?? 0;
-    if (!Number.isSafeInteger(round) || !isValidId(submitId) || !Number.isSafeInteger(epoch)) {
+    const epoch = msg.epoch;
+    if (!Number.isSafeInteger(round) || !isValidId(submitId) || (epoch !== undefined && !Number.isSafeInteger(epoch))) {
       return this.sendError(ws, "bad_request");
     }
+    const currentEpoch = this.epoch();
+    // epoch のない submit（この機能より前の画面）は、リセットしていないルーム（epoch 0）でだけ受け付ける。
+    // リセット後は、その画面が出すお知らせ（msg.message）で読み直しを促す
+    if (epoch === undefined && currentEpoch !== 0) return this.sendError(ws, "reload_required");
     // リセット前の問題への回答（リセットと行き違った送信や、その遅れた再送）は、新しい問題に入れない。
     // 画面はリセットの state で送信中を片づけているので、この応答では何も出さない
-    if (epoch !== this.epoch()) return this.sendError(ws, "stale_epoch");
+    if (epoch !== undefined && epoch !== currentEpoch) return this.sendError(ws, "stale_epoch");
     // 2. 入力検証（FR-14）
     const answer = cleanAnswer(msg.answer);
     if (answer === null) return this.sendError(ws, "invalid_answer");
@@ -700,7 +723,24 @@ export class Room extends DurableObject<Env> {
   // 管理者の操作
   // ------------------------------------------------------------------
 
+  /**
+   * 主催者の操作（publish・next_question・set_mark・get_round）の epoch を確かめる。省けば 0。
+   * 整数でなければ bad_request、今の epoch と違えば（問題のリセットと行き違った操作）何も変えず、
+   * お知らせも出さずに最新の state を返す。どちらかで応答したら true
+   */
+  private rejectStaleAdminOp(ws: WebSocket, msg: Msg): boolean {
+    const epoch = msg.epoch ?? 0;
+    if (!Number.isSafeInteger(epoch)) {
+      this.sendError(ws, "bad_request");
+      return true;
+    }
+    if (epoch === this.epoch()) return false;
+    this.send(ws, this.adminState(getAttachment(ws)));
+    return true;
+  }
+
   private handlePublish(ws: WebSocket, msg: Msg): void {
+    if (this.rejectStaleAdminOp(ws, msg)) return;
     if (!Number.isSafeInteger(msg.round)) return this.sendError(ws, "bad_request");
     const current = this.currentQuestion();
     if (msg.round !== current.round || current.status !== "open") {
@@ -717,6 +757,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private handleNextQuestion(ws: WebSocket, msg: Msg): void {
+    if (this.rejectStaleAdminOp(ws, msg)) return;
     if (!Number.isSafeInteger(msg.fromRound)) return this.sendError(ws, "bad_request");
     const current = this.currentQuestion();
     if (msg.fromRound !== current.round || current.status !== "published") {
@@ -736,6 +777,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private handleSetMark(ws: WebSocket, msg: Msg): void {
+    if (this.rejectStaleAdminOp(ws, msg)) return;
     const { seq, mark } = msg;
     if (!Number.isSafeInteger(seq) || !(mark === "correct" || mark === "wrong" || mark === null)) {
       return this.sendError(ws, "bad_request");
@@ -787,6 +829,8 @@ export class Room extends DurableObject<Env> {
   }
 
   private handleGetRound(ws: WebSocket, att: Attachment, msg: Msg): void {
+    // リセットと行き違った問題切替は、表示中の問題を変えずに今の state を返す（なくなった問題の not_found を出さない）
+    if (this.rejectStaleAdminOp(ws, msg)) return;
     const round = msg.round;
     if (!Number.isSafeInteger(round)) return this.sendError(ws, "bad_request");
     const exists = this.sql.exec("SELECT 1 FROM questions WHERE round = ?", round as number).toArray().length;

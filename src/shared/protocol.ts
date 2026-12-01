@@ -28,18 +28,20 @@ export interface ApiErrorResponse {
     | "too_large"
     | "storage_full"
     | "unsupported_type"
-    | "rate_limited";
+    | "rate_limited"
+    | "stale_epoch";
 }
 
 /**
  * 問題の画像: /api/rooms/{roomId}/rounds/{round}/image
- * - PUT（本文は画像のバイト列そのまま。Content-Type は image/jpeg・image/png・image/webp）
+ * - PUT（本文は画像のバイト列そのまま。Content-Type は image/jpeg・image/png・image/webp。
+ *   ?epoch= に画面の state の epoch を付ける。省くと 0。今の epoch と違えば 409 stale_epoch、整数でなければ 400）
  *   → 200 RoundImageResponse。主催者トークンを Authorization: Bearer で送る。
  *   変更できるのは現在の問題だけ（過去の問題は 409 not_current_round）。上限は ROUND_IMAGE_MAX_BYTES（413 too_large）。
  *   中身が JPEG・PNG・WebP でなければ 415 unsupported_type。1 ルームにつき 1 分間に 10 回まで（429 rate_limited）。
  *   ルームの画像の合計が ROOM_IMAGES_MAX_BYTES を超えるなら 507 storage_full。
  *   Authorization がなければ本文を読まずに 401、トークンなどの判定も本文を読む前に行う
- * - DELETE → 200 RoundImageResponse（image: null）。認証・現在の問題の条件は PUT と同じ
+ * - DELETE → 200 RoundImageResponse（image: null）。認証・現在の問題・?epoch= の条件は PUT と同じ
  * - GET → 画像のバイト列（中身から判定した Content-Type）。画像がなければ 404。
  *   ?v={rev} が今の rev と一致すれば 1 年 immutable でキャッシュさせる
  * 送信・削除のあとは、サーバーが全接続へ state を配る（state の image が変わる）
@@ -87,15 +89,22 @@ export type HelloMessage =
 export type ParticipantMessage =
   | { type: "join"; name: string }
   | { type: "rename"; name: string }
-  /** epoch は回答を書いたときの state の epoch。今の epoch と違えば受け付けない（error: stale_epoch）。省くと 0 とみなす */
+  /**
+   * epoch は回答を書いたときの state の epoch。今の epoch と違えば受け付けない（error: stale_epoch）。
+   * 省いた submit（この機能より前の画面）は、リセットしていないルームでは受け付け、リセット後は reload_required で断る
+   */
   | { type: "submit"; round: number; answer: string; submitId: string; epoch: number };
 
+/**
+ * 主催者の操作。publish・next_question・set_mark・get_round の epoch は画面の state の epoch（省くと 0）。
+ * 今の epoch と違えば（問題のリセットと行き違った操作）何も変えず、エラーも出さずに最新の state を返す
+ */
 export type AdminMessage =
-  | { type: "publish"; round: number }
-  | { type: "next_question"; fromRound: number }
-  | { type: "set_mark"; seq: number; mark: Mark }
+  | { type: "publish"; round: number; epoch: number }
+  | { type: "next_question"; fromRound: number; epoch: number }
+  | { type: "set_mark"; seq: number; mark: Mark; epoch: number }
   | { type: "set_settings"; allowResubmit: boolean }
-  | { type: "get_round"; round: number }
+  | { type: "get_round"; round: number; epoch: number }
   /** 問題のリセット: すべての問題の回答・正誤・画像を消して第1問（受付中）から始める。参加者・ルーム・設定は残す */
   | { type: "reset_rounds" };
 
@@ -173,6 +182,8 @@ export type ErrorCode =
   | "not_accepting"
   /** リセット前の問題への回答（submit の epoch が今の epoch と違う） */
   | "stale_epoch"
+  /** epoch のない submit（この機能より前の画面）がリセット後に届いた。読み直しを促す */
+  | "reload_required"
   | "already_submitted"
   | "not_found"
   | "rate_limited"

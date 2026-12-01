@@ -133,6 +133,10 @@ async function handleRoundImage(request: Request, env: Env, roomId: string, roun
   }
 
   const token = bearerToken(request);
+  // 画面の state の epoch（問題のリセットの世代番号）。省けば 0。リセットと行き違った送信・削除は DO が 409 で断る
+  const epochParam = new URL(request.url).searchParams.get("epoch");
+  if (epochParam !== null && !/^[0-9]{1,15}$/.test(epochParam)) return apiError("bad_request", 400);
+  const epoch = epochParam === null ? 0 : Number(epochParam);
   let result: RoundImageWriteResult;
   if (request.method === "PUT") {
     // 本文を読む前に断れるものはすべて断る（認証のない送信の本文を読まない）
@@ -146,14 +150,14 @@ async function handleRoundImage(request: Request, env: Env, roomId: string, roun
     const type = (request.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
     if (!(ROUND_IMAGE_TYPES as readonly string[]).includes(type)) return apiError("unsupported_type", 415);
     // トークン・問題・ルームの合計・回数の制限（本文は渡さない）
-    const denied = await room.checkRoundImageUpload(round, token, Number(length));
+    const denied = await room.checkRoundImageUpload(round, token, Number(length), epoch);
     if (denied) return writeFailure(denied);
     const data = await request.arrayBuffer();
     if (data.byteLength > ROUND_IMAGE_MAX_BYTES) return apiError("too_large", 413);
     if (data.byteLength === 0) return apiError("bad_request", 400);
-    result = await room.putRoundImage(round, token, data);
+    result = await room.putRoundImage(round, token, data, epoch);
   } else {
-    result = await room.deleteRoundImage(round, token);
+    result = await room.deleteRoundImage(round, token, epoch);
   }
   if (!result.ok) return writeFailure(result);
   return json({ image: result.image } satisfies RoundImageResponse);

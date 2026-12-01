@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import {
   adminNames,
@@ -10,6 +11,8 @@ import {
   watchPage,
 } from "./helpers";
 import { ParticipantClient } from "./host";
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/question.png", import.meta.url));
 
 // 問題のリセット（ルーム設定のいちばん下の「問題をリセット」と確認のダイアログ）。
 // 参加者の画面にはお知らせを出さず、次の問題へ進んだときと同じく空の第1問に戻るだけ
@@ -91,12 +94,15 @@ test("設定のいちばん下に「問題のリセット」があり、確認�
   ]);
   await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused();
   await expect(dialog.getByRole("button", { name: "リセット" })).toBeEnabled();
+  // 開いている間は後ろのページをスクロールさせない
+  await expect(page.locator("html")).toHaveClass(/confirm-open/);
   // PC ではポップオーバーの設定は閉じ、狭い画面では全画面の設定の上に重なる
   if (isWide(page)) await expect(settings(page)).toBeHidden();
   else await expect(settings(page)).toBeVisible();
 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  await expect(page.locator("html")).not.toHaveClass(/confirm-open/);
   if (isWide(page)) {
     await expect(settingsButton(page)).toBeFocused();
     await settingsButton(page).click();
@@ -212,5 +218,90 @@ test("第1問の最中にリセットすると、送信済みの参加者も入�
   } finally {
     await sent.context.close();
     await typing.context.close();
+  }
+});
+
+test("公開後の結果画面からリセットすると、参加者は空の第1問に戻る", async ({ page, request, browser }, testInfo) => {
+  const { roomId } = await openAdmin(page, request);
+  const p = await newDevice(browser, testInfo);
+  try {
+    await join(p.page, roomId, "参加者A");
+    await submitAnswer(p.page, "伊能忠敬");
+    page.once("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: "回答を公開" }).click();
+    await expect(p.page.locator("body")).toHaveAttribute("data-view", "results");
+    await expect(p.page.locator("#app .answers li")).toHaveCount(1);
+
+    const dialog = await openConfirm(page);
+    await dialog.getByRole("button", { name: "リセット" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "回答を公開" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "次の問題" })).toBeDisabled();
+
+    await expect(p.page.locator("body")).toHaveAttribute("data-view", "answer");
+    await expect(p.page.getByRole("heading", { level: 2 })).toHaveText("第1問");
+    await expect(p.page.getByLabel("回答", { exact: true })).toHaveValue("");
+    await expect(p.page.locator("#app .answers li")).toHaveCount(0);
+    await expect(p.page.locator(".notice")).toBeHidden();
+    expectNoPageErrors(p.page);
+  } finally {
+    await p.context.close();
+  }
+});
+
+test("リセットすると問題の画像が参加者・主催者の画面から消える", async ({ page, request, browser }, testInfo) => {
+  const { roomId } = await openAdmin(page, request);
+  const p = await newDevice(browser, testInfo);
+  try {
+    await join(p.page, roomId, "参加者A");
+    const sent = page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("/rounds/1/image"));
+    await page.locator('input[type="file"]').setInputFiles(FIXTURE);
+    // 送るときに今の epoch を付ける
+    expect(new URL((await sent).url()).searchParams.get("epoch")).toBe("0");
+    await expect(page.getByRole("button", { name: "差し替え" })).toBeVisible();
+    await expect(p.page.getByRole("button", { name: "画像を拡大" })).toBeVisible();
+
+    const dialog = await openConfirm(page);
+    await dialog.getByRole("button", { name: "リセット" }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(p.page.getByRole("button", { name: "画像を拡大" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "画像を追加" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "差し替え" })).toHaveCount(0);
+    expectNoPageErrors(p.page);
+  } finally {
+    await p.context.close();
+  }
+});
+
+test("別の主催者の画面からリセットすると、もう一方の主催者の画面も第1問に戻る", async ({
+  page,
+  request,
+  browser,
+}, testInfo) => {
+  const { roomId, adminToken } = await openAdmin(page, request);
+  const other = await newDevice(browser, testInfo);
+  try {
+    await other.page.goto(adminPath(roomId, adminToken));
+    await expect(count(other.page)).toHaveText("回答数: 0");
+    await nextRound(page);
+    await expect(roundLabel(page)).toHaveText("第2問");
+    await expect(roundLabel(other.page)).toHaveText("第2問");
+    // こちらの画面は過去の問題を見ている
+    await page.getByLabel("表示する問題").selectOption("1");
+    await expect(roundLabel(page)).toHaveText("第1問");
+
+    const dialog = await openConfirm(other.page);
+    await dialog.getByRole("button", { name: "リセット" }).click();
+    await expect(roundLabel(other.page)).toHaveText("第1問");
+
+    await expect(page.getByLabel("表示する問題").locator("option")).toHaveText(["第1問（現在）"]);
+    await expect(roundLabel(page)).toHaveText("第1問");
+    await expect(page.getByRole("button", { name: "回答を公開" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "次の問題" })).toBeDisabled();
+    await expect(page.locator("#app .notice")).toBeHidden();
+    expectNoPageErrors(other.page);
+  } finally {
+    await other.context.close();
   }
 });

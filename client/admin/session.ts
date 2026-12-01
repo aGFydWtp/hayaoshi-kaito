@@ -95,7 +95,7 @@ export class AdminSession {
   /** 問題切替。送れなかったときは表示中の問題に戻す */
   selectRound(round: number): void {
     this.clearPendingViewRound();
-    if (!this.send({ type: "get_round", round })) {
+    if (!this.send({ type: "get_round", round, epoch: this.epoch })) {
       this.onChange();
       return;
     }
@@ -117,16 +117,25 @@ export class AdminSession {
     const state = this.state;
     if (!state) return;
     const ok = confirm(`第${state.currentRound}問の回答を参加者に公開し、受付を終了します。よろしいですか？`);
-    if (ok) this.send({ type: "publish", round: state.currentRound });
+    // 確認の間にリセットされていたら、サーバーは epoch の違いで何もしない
+    if (ok) this.send({ type: "publish", round: state.currentRound, epoch: state.epoch });
   }
 
   nextQuestion(): void {
     if (!this.state) return;
-    this.send({ type: "next_question", fromRound: this.state.currentRound });
+    this.send({ type: "next_question", fromRound: this.state.currentRound, epoch: this.state.epoch });
   }
 
   setMark(seq: number, mark: Mark): void {
-    this.send({ type: "set_mark", seq, mark });
+    this.send({ type: "set_mark", seq, mark, epoch: this.epoch });
+  }
+
+  /**
+   * 操作に付ける epoch（いま表示している state の、問題のリセットの世代番号）。
+   * リセットと行き違った操作は、サーバーが何もせずに最新の state を返す
+   */
+  get epoch(): number {
+    return this.state?.epoch ?? 0;
   }
 
   /** 問題のリセット（確認は画面の ResetRoundsDialog で済ませる）。送れたら true */

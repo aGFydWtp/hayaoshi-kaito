@@ -17,12 +17,27 @@ function imagePath(roomId: string, round: number): string {
   return `/api/rooms/${roomId}/rounds/${round}/image`;
 }
 
-async function putImage(roomId: string, round: number, token: string): Promise<{ image: { rev: number } }> {
-  const res = await exports.default.fetch(`${BASE}${imagePath(roomId, round)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "image/png", Authorization: `Bearer ${token}` },
-    body: PNG(),
+/** 画像の送信・削除（epoch は ?epoch= で送る。null なら付けない） */
+function writeImage(
+  method: "PUT" | "DELETE",
+  roomId: string,
+  round: number,
+  token: string,
+  epoch: number | string | null,
+): Promise<Response> {
+  const query = epoch === null ? "" : `?epoch=${epoch}`;
+  return exports.default.fetch(`${BASE}${imagePath(roomId, round)}${query}`, {
+    method,
+    headers:
+      method === "PUT"
+        ? { "Content-Type": "image/png", Authorization: `Bearer ${token}` }
+        : { Authorization: `Bearer ${token}` },
+    body: method === "PUT" ? PNG() : undefined,
   });
+}
+
+async function putImage(roomId: string, round: number, token: string, epoch = 0): Promise<{ image: { rev: number } }> {
+  const res = await writeImage("PUT", roomId, round, token, epoch);
   expect(res.status).toBe(200);
   return (await res.json()) as { image: { rev: number } };
 }
@@ -37,10 +52,10 @@ async function submit(c: TestClient, round: number, answer: string, submitId: st
 }
 
 /** 公開 → 次の問題 */
-async function advance(admin: TestClient, fromRound: number): Promise<void> {
-  admin.send({ type: "publish", round: fromRound });
+async function advance(admin: TestClient, fromRound: number, epoch = 0): Promise<void> {
+  admin.send({ type: "publish", round: fromRound, epoch });
   await admin.expect("state");
-  admin.send({ type: "next_question", fromRound });
+  admin.send({ type: "next_question", fromRound, epoch });
   await admin.expect("state");
 }
 
@@ -162,7 +177,7 @@ describe("問題のリセット", () => {
     expect(st).toMatchObject({ currentRound: 1, viewRound: 1, rounds: [{ round: 1, status: "open", answerCount: 0 }] });
 
     // 戻したあとも問題は普通に進められる
-    await advance(admin, 1);
+    await advance(admin, 1, 1);
     expect((await other.expect("state")).currentRound).toBe(1);
     expect(await other.expect("state")).toMatchObject({ currentRound: 2, viewRound: 2 });
     admin.close();
@@ -206,15 +221,12 @@ describe("問題のリセット", () => {
     p.close();
   });
 
-  it("古い epoch の submit は受け付けず（stale_epoch）、新しい第1問に入らない。epoch のない submit は 0 とみなす", async () => {
+  it("古い epoch の submit は受け付けず（stale_epoch）、新しい第1問に入らない", async () => {
     const { roomId, adminToken } = await createRoom();
     const admin = await TestClient.admin(roomId, adminToken);
     const a = await TestClient.joined(roomId, "c-old", "Old");
 
-    // epoch を送らない submit（この機能より前の画面）は epoch 0 として受け付ける
-    a.send({ type: "submit", round: 1, answer: "旧画面", submitId: "s-noepoch" });
-    await a.expect("state");
-    await a.expect("ack");
+    await submit(a, 1, "リセット前の回答", "s-before");
     await admin.expect("state");
 
     await reset(admin);
@@ -222,8 +234,6 @@ describe("問題のリセット", () => {
 
     // リセット前に送った回答の再送（epoch 0）が遅れて届いても入らない
     a.send({ type: "submit", round: 1, answer: "遅れた再送", submitId: "s-late", epoch: 0 });
-    await a.expectError("stale_epoch");
-    a.send({ type: "submit", round: 1, answer: "旧画面", submitId: "s-noepoch" });
     await a.expectError("stale_epoch");
     a.send({ type: "submit", round: 1, answer: "先の epoch", submitId: "s-future", epoch: 5 });
     await a.expectError("stale_epoch");
@@ -255,23 +265,20 @@ describe("問題のリセット", () => {
 
     await admin.sync();
     await reset(admin);
-    const after = await putImage(roomId, 1, adminToken);
+    const after = await putImage(roomId, 1, adminToken, 1);
     expect(after.image.rev).toBeGreaterThan(3);
     // 画面に配る state の rev も同じ
     expect((await admin.expect("state")).image).toEqual({ rev: after.image.rev });
-    const next = await putImage(roomId, 1, adminToken);
+    const next = await putImage(roomId, 1, adminToken, 1);
     expect(next.image.rev).toBe(after.image.rev + 1);
 
     // 画像を消してからリセットしても戻らない（rev は削除しても残る）
-    const del = await exports.default.fetch(`${BASE}${imagePath(roomId, 1)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
+    const del = await writeImage("DELETE", roomId, 1, adminToken, 1);
     expect(del.status).toBe(200);
     await del.body?.cancel();
     await admin.sync();
     await reset(admin);
-    expect((await putImage(roomId, 1, adminToken)).image.rev).toBeGreaterThan(next.image.rev);
+    expect((await putImage(roomId, 1, adminToken, 2)).image.rev).toBeGreaterThan(next.image.rev);
     admin.close();
   });
 
@@ -292,8 +299,142 @@ describe("問題のリセット", () => {
     const st = await reset(admin);
     expect(st).toMatchObject({ epoch: 1, currentRound: 1, answers: [], image: null });
     expect(await a.expect("state")).toMatchObject({ epoch: 1, myAnswer: null });
-    expect((await putImage(roomId, 1, adminToken)).image.rev).toBeGreaterThanOrEqual(1);
+    expect((await putImage(roomId, 1, adminToken, 1)).image.rev).toBeGreaterThanOrEqual(1);
     admin.close();
     a.close();
+  });
+
+  it("epoch のない submit（この機能より前の画面）は、リセット前は受け付け、リセット後は読み直しを促す文言で断る", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    const a = await TestClient.joined(roomId, "c-noepoch", "NoEpoch");
+
+    a.send({ type: "submit", round: 1, answer: "旧画面", submitId: "s-noepoch" });
+    expect((await a.expect("state")).myAnswer).toEqual({ answer: "旧画面", submitId: "s-noepoch" });
+    await a.expect("ack");
+    await admin.expect("state");
+
+    await reset(admin);
+    await a.expect("state");
+    a.send({ type: "submit", round: 1, answer: "旧画面2", submitId: "s-noepoch2" });
+    const err = await a.expectError("reload_required");
+    expect(err.message).toBe("問題がリセットされました。ページを読み込み直してから回答してください");
+    expect(await admin.sync()).toEqual([]);
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      expect(tableCount(s.storage.sql, "answers")).toBe(0);
+    });
+    admin.close();
+    a.close();
+  });
+
+  it("リセット後に古い epoch で届いた publish・next_question・set_mark・get_round は、何も変えずに最新の state を返す", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    const stale = await TestClient.admin(roomId, adminToken);
+    const p = await TestClient.joined(roomId, "c-stale-admin", "P");
+    await submit(p, 1, "第1問", "s-p1");
+    const before = await admin.expect("state");
+    const oldSeq = (before.answers as Array<{ seq: number }>)[0]!.seq;
+    await advance(admin, 1);
+    // 回答・公開・次の問題の配信（sync は送信の回数の制限に数えるので使わない）
+    for (let i = 0; i < 3; i++) await stale.expect("state");
+    await p.sync();
+
+    await reset(admin);
+    await stale.expect("state");
+    await p.expect("state");
+    await submit(p, 1, "リセット後", "s-p2", 1);
+    const fresh = await admin.expect("state");
+    const newSeq = (fresh.answers as Array<{ seq: number }>)[0]!.seq;
+    expect(newSeq).toBeGreaterThan(oldSeq);
+    await stale.expect("state");
+
+    const expected = {
+      epoch: 1,
+      currentRound: 1,
+      viewRound: 1,
+      rounds: [{ round: 1, status: "open", answerCount: 1 }],
+      answers: [{ seq: newSeq, answer: "リセット後", mark: null }],
+    };
+    for (const msg of [
+      { type: "publish", round: 1, epoch: 0 },
+      { type: "next_question", fromRound: 1, epoch: 0 },
+      { type: "set_mark", seq: newSeq, mark: "correct", epoch: 0 },
+      { type: "set_mark", seq: oldSeq, mark: "correct", epoch: 0 },
+      { type: "get_round", round: 2, epoch: 0 },
+      { type: "get_round", round: 1, epoch: 0 },
+      // epoch を省いた操作（この機能より前の画面）もリセット前の 0 とみなす
+      { type: "publish", round: 1 },
+    ]) {
+      stale.send(msg);
+      expect(await stale.expect("state")).toMatchObject(expected);
+    }
+    // ほかの接続には何も配らない
+    expect(await admin.sync()).toEqual([]);
+    expect(await p.sync()).toEqual([]);
+    stale.send({ type: "publish", round: 1, epoch: "0" });
+    await stale.expectError("bad_request");
+
+    // 今の epoch なら通る
+    stale.send({ type: "set_mark", seq: newSeq, mark: "wrong", epoch: 1 });
+    expect(((await stale.expect("state")).answers as Array<{ mark: string }>)[0]!.mark).toBe("wrong");
+    admin.close();
+    stale.close();
+    p.close();
+  });
+
+  it("リセット後に古い seq へ今の epoch で set_mark を送ると not_found（seq の番号は戻らない）", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    const p = await TestClient.joined(roomId, "c-seq", "Seq");
+    await submit(p, 1, "前", "s-seq1");
+    const oldSeq = ((await admin.expect("state")).answers as Array<{ seq: number }>)[0]!.seq;
+    await reset(admin);
+    await p.expect("state");
+    await submit(p, 1, "後", "s-seq2", 1);
+    const newSeq = ((await admin.expect("state")).answers as Array<{ seq: number }>)[0]!.seq;
+    expect(newSeq).not.toBe(oldSeq);
+
+    admin.send({ type: "set_mark", seq: oldSeq, mark: "correct", epoch: 1 });
+    await admin.expectError("not_found");
+    admin.close();
+    p.close();
+  });
+
+  it("画像の送信・削除は epoch が今と違えば 409 stale_epoch（受付の判定のあとにリセットされた送信も断る）", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const stub = env.ROOM.getByName(roomId);
+    const admin = await TestClient.admin(roomId, adminToken);
+    await putImage(roomId, 1, adminToken, 0);
+    await admin.expect("state");
+
+    // 本文を読む前の判定は通り、その間にリセットされる
+    expect(await stub.checkRoundImageUpload(1, adminToken, 64, 0)).toBeNull();
+    await reset(admin);
+    const late = await stub.putRoundImage(1, adminToken, PNG().buffer as ArrayBuffer, 0);
+    expect(late).toEqual({ ok: false, status: 409, error: "stale_epoch" });
+    await runInDurableObject(stub, (_i, s) => {
+      expect(tableCount(s.storage.sql, "round_images")).toBe(0);
+    });
+
+    // HTTP でも同じ（本文を読む前に断る）。削除も同じ
+    const put = await writeImage("PUT", roomId, 1, adminToken, 0);
+    expect(put.status).toBe(409);
+    expect(await put.json()).toEqual({ error: "stale_epoch" });
+    const putNoEpoch = await writeImage("PUT", roomId, 1, adminToken, null);
+    expect(putNoEpoch.status).toBe(409);
+    await putNoEpoch.body?.cancel();
+    const del = await writeImage("DELETE", roomId, 1, adminToken, 0);
+    expect(del.status).toBe(409);
+    expect(await del.json()).toEqual({ error: "stale_epoch" });
+    const bad = await writeImage("PUT", roomId, 1, adminToken, "x");
+    expect(bad.status).toBe(400);
+    await bad.body?.cancel();
+    expect(await admin.sync()).toEqual([]);
+
+    // 今の epoch なら送れる
+    await putImage(roomId, 1, adminToken, 1);
+    expect((await writeImage("DELETE", roomId, 1, adminToken, 1)).status).toBe(200);
+    admin.close();
   });
 });

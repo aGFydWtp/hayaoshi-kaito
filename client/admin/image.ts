@@ -9,6 +9,9 @@ const QUALITIES = [0.85, 0.75, 0.65, 0.55, 0.45];
 /** 画面に出すメッセージを持つエラー */
 export class ImageError extends Error {}
 
+/** 問題のリセットと行き違った送信・削除（409 stale_epoch）。表示はリセットで第1問に戻るので、お知らせは出さない */
+export class StaleEpochError extends Error {}
+
 /**
  * 画像を読み込む。写真の向き（EXIF の Orientation）に合わせて回す。
  * imageOrientation: "from-image" を知らない古いブラウザは例外を投げるので、そのときは指定せずに読み直す
@@ -83,10 +86,16 @@ function failureMessage(status: number): string {
   }
 }
 
-async function request(roomId: string, round: number, adminToken: string, init: RequestInit): Promise<void> {
+async function request(
+  roomId: string,
+  round: number,
+  epoch: number,
+  adminToken: string,
+  init: RequestInit,
+): Promise<void> {
   let res: Response;
   try {
-    res = await fetch(`/api/rooms/${roomId}/rounds/${round}/image`, {
+    res = await fetch(`/api/rooms/${roomId}/rounds/${round}/image?epoch=${epoch}`, {
       ...init,
       headers: { ...init.headers, Authorization: `Bearer ${adminToken}` },
       cache: "no-store",
@@ -94,13 +103,24 @@ async function request(roomId: string, round: number, adminToken: string, init: 
   } catch {
     throw new ImageError("画像を送れませんでした。接続を確かめてください");
   }
+  if (res.status === 409) {
+    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    if (body?.error === "stale_epoch") throw new StaleEpochError();
+    throw new ImageError(failureMessage(res.status));
+  }
   await res.body?.cancel();
   if (!res.ok) throw new ImageError(failureMessage(res.status));
 }
 
-/** 問題の画像を送る（置き換える）。成功するとサーバーが全接続へ state を配る */
-export function uploadRoundImage(roomId: string, round: number, adminToken: string, image: Blob): Promise<void> {
-  return request(roomId, round, adminToken, {
+/** 問題の画像を送る（置き換える）。epoch は表示中の state の epoch。成功するとサーバーが全接続へ state を配る */
+export function uploadRoundImage(
+  roomId: string,
+  round: number,
+  epoch: number,
+  adminToken: string,
+  image: Blob,
+): Promise<void> {
+  return request(roomId, round, epoch, adminToken, {
     method: "PUT",
     headers: { "Content-Type": image.type || "image/jpeg" },
     body: image,
@@ -108,6 +128,6 @@ export function uploadRoundImage(roomId: string, round: number, adminToken: stri
 }
 
 /** 問題の画像を消す */
-export function deleteRoundImage(roomId: string, round: number, adminToken: string): Promise<void> {
-  return request(roomId, round, adminToken, { method: "DELETE" });
+export function deleteRoundImage(roomId: string, round: number, epoch: number, adminToken: string): Promise<void> {
+  return request(roomId, round, epoch, adminToken, { method: "DELETE" });
 }

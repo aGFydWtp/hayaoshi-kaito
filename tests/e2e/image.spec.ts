@@ -62,7 +62,9 @@ test("主催者が画像を追加すると参加者に出て、拡大表示は E
     await expect(imageButton(p)).toHaveCount(0);
 
     // 主催者: 選んだ画像は JPEG に変換して送る
-    const sent = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith(`/rounds/1/image`));
+    const sent = page.waitForRequest(
+      (r) => r.method() === "PUT" && new URL(r.url()).pathname.endsWith(`/rounds/1/image`),
+    );
     await page.locator('input[type="file"]').setInputFiles(FIXTURE);
     expect((await sent).headers()["content-type"]).toBe("image/jpeg");
     await expectImageLoaded(page);
@@ -199,8 +201,9 @@ test("過去の問題の画像は見るだけで、差し替え・削除はで�
 
 test("画像の送信に失敗したら、主催者画面に理由を出す", async ({ page, request }) => {
   const { roomId, adminToken } = await createRoom(request);
-  await page.route(`**/api/rooms/${roomId}/rounds/1/image`, (route) =>
-    route.fulfill({ status: 429, contentType: "application/json", body: '{"error":"rate_limited"}' }),
+  await page.route(
+    (url) => url.pathname === `/api/rooms/${roomId}/rounds/1/image`,
+    (route) => route.fulfill({ status: 429, contentType: "application/json", body: '{"error":"rate_limited"}' }),
   );
   await page.goto(adminPath(roomId, adminToken));
   await page.locator('input[type="file"]').setInputFiles(FIXTURE);
@@ -249,8 +252,9 @@ test("画面と同じ縦横比の画像でも、元の大きさでは周りに�
 
 test("ルームの画像の合計が上限に達したら、主催者画面に理由を出す", async ({ page, request }) => {
   const { roomId, adminToken } = await createRoom(request);
-  await page.route(`**/api/rooms/${roomId}/rounds/1/image`, (route) =>
-    route.fulfill({ status: 507, contentType: "application/json", body: '{"error":"storage_full"}' }),
+  await page.route(
+    (url) => url.pathname === `/api/rooms/${roomId}/rounds/1/image`,
+    (route) => route.fulfill({ status: 507, contentType: "application/json", body: '{"error":"storage_full"}' }),
   );
   await page.goto(adminPath(roomId, adminToken));
   await page.locator('input[type="file"]').setInputFiles(FIXTURE);

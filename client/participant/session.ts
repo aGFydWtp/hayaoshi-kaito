@@ -145,10 +145,10 @@ export class ParticipantSession {
       this.onChange();
       return;
     }
-    // リセット前の問題への回答を断られた: リセットの state で片づけ済み（または今から空の問題に戻る）なので、
-    // お知らせも下書きも出さない
+    // リセット前の問題への回答を断られた: リセットの state で片づけ済みなので、お知らせも下書きも出さない。
+    // 送信待ちがリセット前のものなら消す（今の epoch の送信待ちは、別の古い送信への応答なので残す）
     if (msg.code === "stale_epoch") {
-      this.pending = null;
+      if (this.pending && this.state && this.pending.epoch !== this.state.epoch) this.pending = null;
       this.onChange();
       return;
     }

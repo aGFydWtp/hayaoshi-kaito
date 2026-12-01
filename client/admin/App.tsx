@@ -230,9 +230,10 @@ export function App({ roomId, adminToken }: Props) {
           currentRound={state.currentRound}
           connected={s.connected}
           onReset={() => {
-            s.resetRounds();
+            if (!s.resetRounds()) return false;
             // 狭い画面で開いたままの設定も閉じ、第1問に戻った一覧を見せる（PC のポップオーバーは確認を開いたときに閉じている）
             settings.close();
+            return true;
           }}
           onClose={() => setConfirmingReset(false)}
           fallbackFocus={buttonRef}

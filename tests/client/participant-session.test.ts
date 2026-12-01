@@ -105,6 +105,17 @@ describe("参加者の状態: 問題のリセット", () => {
     expect(s.view).toBe("answer");
   });
 
+  it("stale_epoch を受けても、送信待ちが今の epoch のものなら消さない", () => {
+    const { s } = setup();
+    s.onMessage(state({ epoch: 1 }));
+    s.submitAnswer("今の epoch の回答");
+    // 前に送った別の送信への応答が遅れて届いた
+    s.onMessage({ type: "error", code: "stale_epoch", message: "問題がリセットされました" });
+    expect(s.pending).toMatchObject({ answer: "今の epoch の回答", epoch: 1 });
+    expect(s.notice).toBeNull();
+    expect(s.view).toBe("pending");
+  });
+
   it("古い epoch の送信を断られても（stale_epoch）、お知らせも下書きも出さない", () => {
     const { s } = setup();
     s.onMessage(state());

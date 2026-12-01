@@ -2,7 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import type { AdminState } from "../../src/shared/protocol";
 import { ImageIcon, SwapIcon, TrashIcon } from "../lib/icons";
 import { RoundImageButton, roundImageUrl } from "../lib/RoundImage";
-import { deleteRoundImage, ImageError, prepareImage, uploadRoundImage } from "./image";
+import { deleteRoundImage, ImageError, prepareImage, StaleEpochError, uploadRoundImage } from "./image";
 
 /** 画像として選べるファイル（image/* も足して、端末の写真の選択画面を出しやすくする） */
 const ACCEPT = "image/jpeg,image/png,image/webp,image/*";
@@ -28,12 +28,15 @@ export function RoundImagePanel({
   if (!image && !editable) return null;
 
   const round = state.viewRound;
+  const epoch = state.epoch;
   const run = async (kind: "upload" | "delete", task: () => Promise<void>) => {
     setBusy(kind);
     setError(null);
     try {
       await task();
     } catch (e) {
+      // リセットと行き違った（この欄は第1問の欄に作り直される）ときは何も出さない
+      if (e instanceof StaleEpochError) return;
       setError(e instanceof ImageError ? e.message : "画像を送れませんでした。もう一度お試しください");
     } finally {
       setBusy(null);
@@ -43,12 +46,12 @@ export function RoundImagePanel({
   const onFile = (file: File | undefined) => {
     if (input.current) input.current.value = "";
     if (!file) return;
-    void run("upload", async () => uploadRoundImage(state.roomId, round, adminToken, await prepareImage(file)));
+    void run("upload", async () => uploadRoundImage(state.roomId, round, epoch, adminToken, await prepareImage(file)));
   };
 
   const onDelete = () => {
     if (!confirm(`第${round}問の画像を削除します。よろしいですか？`)) return;
-    void run("delete", () => deleteRoundImage(state.roomId, round, adminToken));
+    void run("delete", () => deleteRoundImage(state.roomId, round, epoch, adminToken));
   };
 
   const disabled = !connected || busy !== null;

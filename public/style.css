@@ -981,6 +981,7 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
 .confirm-actions { display: flex; gap: 12px; margin-top: 8px; }
 .confirm-actions button { flex: 1; min-height: 52px; padding: 0 16px; }
 .confirm-actions .primary { letter-spacing: normal; }
+.confirm-error { line-height: 1.5; }
 
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .select-wrap { position: relative; flex-shrink: 0; width: 128px; }
@@ -1006,6 +1007,8 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
 
 /* 開いている間は後ろのページをスクロールさせない */
 html.viewer-open { overflow: hidden; }
+/* 問題のリセットの確認（client/admin/ResetRoundsDialog.tsx）を開いている間も同じ */
+html.confirm-open { overflow: hidden; }
 
 .viewer {
   position: fixed;
