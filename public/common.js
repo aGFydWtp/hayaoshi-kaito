@@ -330,7 +330,7 @@ export function answersList(rows, { highlight, actions, className } = {}) {
   const digits = Math.min(3, Math.max(1, ...rows.map((r) => String(r.rank).length)));
   const list = el("ol", { className: ["answers", `rank-d${digits}`, className].filter(Boolean).join(" ") });
   for (const r of rows) {
-    const mine = Boolean(highlight && highlight(r));
+    const mine = Boolean(highlight?.(r));
     const rank = String(r.rank);
     const rankClass = ["rank", Number(r.rank) <= 3 ? "top" : "", rank.length >= 3 ? "wide" : ""]
       .filter(Boolean)

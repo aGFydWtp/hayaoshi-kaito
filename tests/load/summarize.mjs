@@ -35,7 +35,11 @@ const stats = (arr) =>
   arr.length
     ? `n=${arr.length} min=${Math.min(...arr)} p50=${pct(arr, 50)} p95=${pct(arr, 95)} max=${Math.max(...arr)} ms`
     : "n=0";
-const tally = (arr) => arr.reduce((m, k) => ((m[k] = (m[k] || 0) + 1), m), {});
+const tally = (arr) => {
+  const m = {};
+  for (const k of arr) m[k] = (m[k] || 0) + 1;
+  return m;
+};
 /** number of pairs in a different relative order (0 = identical order) */
 const inversions = (order, reference) => {
   const pos = new Map(reference.map((n, i) => [n, i]));
@@ -81,7 +85,7 @@ if (others.length)
 const errs = recs.flatMap((r) => r.errors || r.log.filter((l) => l.ev === "error").map((l) => l.code));
 console.log(`server errors: ${JSON.stringify(tally(errs))}`);
 const closes = recs.flatMap((r) =>
-  r.log.filter((l) => l.ev === "close" && l.code !== 1000).map((l) => `${l.code}${l.reason ? ":" + l.reason : ""}`),
+  r.log.filter((l) => l.ev === "close" && l.code !== 1000).map((l) => `${l.code}${l.reason ? `:${l.reason}` : ""}`),
 );
 if (closes.length) console.log(`unexpected closes: ${JSON.stringify(tally(closes))}`);
 for (const x of firsts) if (x.s.result !== "ack") fail(`${x.r.name}: first submit ${x.s.result}`);

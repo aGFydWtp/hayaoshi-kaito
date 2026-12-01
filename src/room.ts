@@ -1,3 +1,4 @@
+// biome-ignore-all lint/correctness/noVoidTypeReturn: void のメソッドで `return this.sendError(...)` として早期に抜ける書き方をそろえて使う
 import { DurableObject } from "cloudflare:workers";
 import { cleanAnswer, cleanName, isValidId, normalizeName } from "./validation";
 

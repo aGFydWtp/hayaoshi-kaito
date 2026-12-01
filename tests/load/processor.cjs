@@ -144,7 +144,7 @@ class Conn {
   wake() {
     const w = this.waiters;
     this.waiters = [];
-    w.forEach((f) => f());
+    for (const f of w) f();
   }
   /** Resolve with the first queued message (from index `from`) matching pred; null on timeout/close. */
   async waitFor(pred, timeoutMs, from = 0) {
@@ -180,7 +180,7 @@ async function connectAndJoin(conn, clientId, name, rec) {
   await conn.open();
   conn.send({ type: "hello", role: "participant", clientId });
   const st = await conn.waitFor((m) => m.type === "state" || m.type === "error", 15000);
-  if (!st || st.type !== "state") throw new Error(`hello failed: ${st ? st.code : conn.closed?.code}`);
+  if (st?.type !== "state") throw new Error(`hello failed: ${st ? st.code : conn.closed?.code}`);
   if (!st.me) {
     const from = conn.msgs.length;
     conn.send({ type: "join", name });
@@ -218,7 +218,7 @@ async function submit(conn, round, answer, submitId, rec, label) {
   return entry;
 }
 
-async function participant(context, events) {
+async function participant(_context, events) {
   const index = ++nextIndex;
   const name = `${NAME_PREFIX}${pad(index)}`;
   const clientId = clientIdFor(index);
@@ -296,7 +296,7 @@ async function participant(context, events) {
 
     return await finish(conn, round, rec, events);
   } catch (e) {
-    rec.fatal = String(e && e.message ? e.message : e);
+    rec.fatal = String(e?.message ? e.message : e);
     events.emit("counter", "hayaoshi.fatal", 1);
     conn.close();
     write(rec);
@@ -324,7 +324,7 @@ async function finish(conn, round, rec, events) {
 
 function write(rec) {
   fs.mkdirSync(path.dirname(RESULTS_FILE), { recursive: true });
-  fs.appendFileSync(RESULTS_FILE, JSON.stringify(rec) + "\n");
+  fs.appendFileSync(RESULTS_FILE, `${JSON.stringify(rec)}\n`);
 }
 
 module.exports = {

@@ -1,7 +1,8 @@
 // 参加者 URL の QR コード（表示・画像コピー・保存）。
 // 管理者トークンや URL フラグメントは絶対に渡さないこと（参加者 URL だけを載せる）。
-import qrcode from "/vendor/qrcode-generator.js";
+
 import { el, icons } from "/common.js";
+import qrcode from "/vendor/qrcode-generator.js";
 
 const QUIET_ZONE = 4; // 余白（モジュール数）
 const CSS_SIZE = 240; // 画面上の表示サイズ（CSS px の目安）

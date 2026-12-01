@@ -1,3 +1,6 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: 規則の並べ替えはカスケードを変えるため、出現順は意図したものとして扱う */
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh → 100svh のように、古いブラウザ向けの値を先に書く */
+/* biome-ignore-all lint/complexity/noImportantStyles: [hidden] を CSS の display 指定より常に優先させる */
 /*
  * 早押し回答 スタイル（ライトモードのみ・モバイルファースト）
  * すべての文字サイズは 18px 以上。px で指定し、rem/em の縮小は使わない。

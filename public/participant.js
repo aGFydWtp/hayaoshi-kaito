@@ -1,17 +1,17 @@
 import {
   ANSWER_MAX,
-  NAME_MAX,
   answerLength,
   answersList,
   charCounter,
   createConnection,
-  setInvalid,
   el,
   icons,
+  NAME_MAX,
   nameLength,
   replaceChildren,
   roomIdFromPath,
   roundLabel,
+  setInvalid,
 } from "/common.js";
 
 const app = document.getElementById("app");

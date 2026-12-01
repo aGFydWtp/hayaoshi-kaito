@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+// biome-ignore-all lint/style/noNonNullAssertion: 前の expect で存在を確かめた値を取り出す（なければテストが落ちる）
 import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
 import { createRoom, type ServerMessage, TestClient } from "./helpers";
 
 type AdminAnswer = { seq: number; rank: number; pid: number; name: string; answer: string; mark: string | null };

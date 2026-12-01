@@ -139,6 +139,7 @@ export class TestClient {
 
   async waitClose(): Promise<{ code: number; reason: string }> {
     await this.waitFor(() => this.closeInfo !== null);
+    // biome-ignore lint/style/noNonNullAssertion: 直前の waitFor で null でないことを確かめている
     return this.closeInfo!;
   }
 

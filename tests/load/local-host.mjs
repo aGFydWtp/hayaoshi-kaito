@@ -60,7 +60,7 @@ ws.addEventListener("message", (e) => {
     lastCount = cur.answerCount;
     lastChange = Date.now();
   }
-  waiters.splice(0).forEach((f) => f());
+  for (const f of waiters.splice(0)) f();
 });
 ws.addEventListener("close", (e) => {
   console.log(`host socket closed ${e.code} ${e.reason}`);
