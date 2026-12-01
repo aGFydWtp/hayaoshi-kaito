@@ -1,66 +1,113 @@
-// BIZ UDPGothic（400 / 700）を @fontsource/biz-udpgothic から public/fonts/biz-udpgothic/ へ書き出す。
-// Google Fonts と同じ unicode-range の分割（日本語は 120 個ほどの小さな woff2）をそのまま使うので、
-// ブラウザは画面に出ている文字を含むファイルだけを取りにいく（回答にどんな漢字が来ても表示できる）。
-// あわせて、ロゴの文字（ヘッダの h1）だけを IBM Plex Sans JP Bold からサブセット化して
-// public/fonts/ibm-plex-sans-jp/ に書き出し、style.css の生成ブロックに @font-face を書き込む。
-// 実行: pnpm fonts（生成物はコミットする）。サブセット化に fontTools（pyftsubset）と brotli を使う:
+// 自前で配信するフォントを public/fonts/ に書き出す（生成物はコミットする）。
+//
+// - BIZ UDPGothic（400 / 700）: @fontsource/biz-udpgothic の unicode-range の分割（日本語は 120 個ほどの
+//   小さな woff2）をそのまま使い、ブラウザには画面に出ている文字を含むファイルだけを取りにいかせる
+//   （回答にどんな漢字が来ても表示できる）。@font-face は public/fonts/biz-udpgothic/biz-udpgothic.css。
+// - IBM Plex Mono（500 / 600、latin）: 数字用。
+// - IBM Plex Sans JP Bold: ロゴの文字（public/*.html の h1）だけのサブセット。
+// Plex Mono とロゴの @font-face は style.css の生成ブロック（BEGIN fonts 〜 END fonts）に書き込む。
+//
+// woff2 はファイル名に内容のハッシュ（sha256 の先頭 8 桁）を入れる。内容が変われば URL も変わるので、
+// public/_headers で /fonts/*.woff2 を 1 年キャッシュ（immutable）にしても古いフォントが残らない。
+// 同じ入力なら同じ名前・同じ内容になる（何度実行しても差分が出ない）。
+//
+// 実行: pnpm fonts。ロゴのサブセット化に fontTools（pyftsubset）と brotli を使う:
 //   python3 -m venv .venv && .venv/bin/pip install fonttools brotli && PYTHON=.venv/bin/python pnpm fonts
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const publicDir = path.join(root, "public");
+const fontsDir = path.join(publicDir, "fonts");
 const require = createRequire(import.meta.url);
-const pkgDir = path.dirname(require.resolve("@fontsource/biz-udpgothic/package.json"));
-const { version } = JSON.parse(await readFile(path.join(pkgDir, "package.json"), "utf8"));
-const outDir = path.join(root, "public", "fonts", "biz-udpgothic");
-const WEIGHTS = [400, 700];
 
-// 前回の生成物を消してから書き出す（不要になったファイルを残さない）
-await rm(outDir, { recursive: true, force: true });
-await mkdir(outDir, { recursive: true });
+function packageDir(name) {
+  return path.dirname(require.resolve(`${name}/package.json`));
+}
+
+async function packageVersion(dir) {
+  return JSON.parse(await readFile(path.join(dir, "package.json"), "utf8")).version;
+}
+
+/** 出力先を空にして作り直す（不要になったファイルを残さない） */
+async function freshDir(dir) {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+}
+
+/** woff2 を「元の名前.ハッシュ8桁.woff2」で書き出し、その名前を返す */
+async function writeHashed(dir, sourceFile, baseName = path.basename(sourceFile, ".woff2")) {
+  const bytes = await readFile(sourceFile);
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+  const name = `${baseName}.${hash}.woff2`;
+  await writeFile(path.join(dir, name), bytes);
+  return name;
+}
+
+function fontFace({ family, weight, url, range }) {
+  return [
+    "@font-face {",
+    `  font-family: "${family}";`,
+    "  font-style: normal;",
+    `  font-weight: ${weight};`,
+    "  font-display: swap;",
+    `  src: url("${url}") format("woff2");`,
+    ...(range ? [`  unicode-range: ${range};`] : []),
+    "}",
+  ].join("\n");
+}
+
+// ------------------------------------------------------------------
+// BIZ UDPGothic（unicode-range の分割をそのまま使う）
+// ------------------------------------------------------------------
+
+const bizPkg = packageDir("@fontsource/biz-udpgothic");
+const bizDir = path.join(fontsDir, "biz-udpgothic");
+await freshDir(bizDir);
 
 const FACE = /@font-face\s*\{([\s\S]*?)\}/g;
-const faces = [];
-const files = new Set();
-for (const weight of WEIGHTS) {
-  const css = await readFile(path.join(pkgDir, `${weight}.css`), "utf8");
+const bizFaces = [];
+for (const weight of [400, 700]) {
+  const css = await readFile(path.join(bizPkg, `${weight}.css`), "utf8");
   for (const [, body] of css.matchAll(FACE)) {
     const file = /url\(\.\/files\/([^)]+\.woff2)\)/.exec(body)?.[1];
     const range = /unicode-range:\s*([^;]+);/.exec(body)?.[1];
     if (!file || !range) throw new Error(`unexpected @font-face in ${weight}.css: ${body}`);
-    files.add(file);
-    faces.push(
-      [
-        "@font-face {",
-        '  font-family: "BIZ UDPGothic";',
-        "  font-style: normal;",
-        `  font-weight: ${weight};`,
-        "  font-display: swap;",
-        `  src: url("./${file}") format("woff2");`,
-        `  unicode-range: ${range.trim()};`,
-        "}",
-      ].join("\n"),
-    );
+    const name = await writeHashed(bizDir, path.join(bizPkg, "files", file));
+    bizFaces.push(fontFace({ family: "BIZ UDPGothic", weight, url: `./${name}`, range: range.trim() }));
   }
 }
+await copyFile(path.join(bizPkg, "LICENSE"), path.join(bizDir, "OFL.txt"));
+await writeFile(
+  path.join(bizDir, "biz-udpgothic.css"),
+  `/* BIZ UDPGothic 400 / 700（SIL OFL 1.1、OFL.txt）。@fontsource/biz-udpgothic ${await packageVersion(bizPkg)} から scripts/build-fonts.mjs で生成。手で編集しない */\n${bizFaces.join("\n")}\n`,
+);
+console.log(`BIZ UDPGothic: ${bizFaces.length} woff2 files in ${path.relative(root, bizDir)}`);
 
-for (const file of files) await copyFile(path.join(pkgDir, "files", file), path.join(outDir, file));
-await copyFile(path.join(pkgDir, "LICENSE"), path.join(outDir, "OFL.txt"));
+// ------------------------------------------------------------------
+// IBM Plex Mono（数字用。latin の 500 / 600）
+// ------------------------------------------------------------------
 
-const header = `/* BIZ UDPGothic 400 / 700（SIL OFL 1.1、OFL.txt）。@fontsource/biz-udpgothic ${version} から scripts/build-fonts.mjs で生成。手で編集しない */\n`;
-await writeFile(path.join(outDir, "biz-udpgothic.css"), `${header}${faces.join("\n")}\n`);
-
-const written = await readdir(outDir);
-console.log(`wrote ${faces.length} @font-face rules, ${files.size} woff2 files (${written.length} files in ${path.relative(root, outDir)})`);
+const monoPkg = packageDir("@fontsource/ibm-plex-mono");
+const monoDir = path.join(fontsDir, "ibm-plex-mono");
+await freshDir(monoDir);
+const monoFaces = [];
+for (const weight of [500, 600]) {
+  const name = await writeHashed(monoDir, path.join(monoPkg, "files", `ibm-plex-mono-latin-${weight}-normal.woff2`));
+  monoFaces.push(fontFace({ family: "IBM Plex Mono", weight, url: `/fonts/ibm-plex-mono/${name}` }));
+}
+await copyFile(path.join(monoPkg, "LICENSE"), path.join(monoDir, "OFL.txt"));
+console.log(`IBM Plex Mono: ${monoFaces.length} woff2 files in ${path.relative(root, monoDir)}`);
 
 // ------------------------------------------------------------------
 // ロゴの文字（IBM Plex Sans JP Bold のサブセット）
 // ------------------------------------------------------------------
 
-const publicDir = path.join(root, "public");
 const htmlFiles = (await readdir(publicDir)).filter((f) => f.endsWith(".html")).sort();
 const brandChars = new Set();
 for (const f of htmlFiles) {
@@ -69,39 +116,44 @@ for (const f of htmlFiles) {
 }
 if (brandChars.size === 0) throw new Error("no <h1> brand text found in public/*.html");
 const chars = [...brandChars].sort((a, b) => a.codePointAt(0) - b.codePointAt(0));
-const unicodeRange = chars.map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase()}`).join(", ");
 
-const plexDir = path.dirname(require.resolve("@fontsource/ibm-plex-sans-jp/package.json"));
-const plexVersion = JSON.parse(await readFile(path.join(plexDir, "package.json"), "utf8")).version;
-const wordmarkDir = path.join(publicDir, "fonts", "ibm-plex-sans-jp");
-const wordmarkFile = "ibm-plex-sans-jp-wordmark-700.woff2";
-await rm(wordmarkDir, { recursive: true, force: true });
-await mkdir(wordmarkDir, { recursive: true });
+const plexPkg = packageDir("@fontsource/ibm-plex-sans-jp");
+const wordmarkDir = path.join(fontsDir, "ibm-plex-sans-jp");
+await freshDir(wordmarkDir);
+const tmp = await mkdtemp(path.join(os.tmpdir(), "wordmark-"));
+const subsetFile = path.join(tmp, "ibm-plex-sans-jp-wordmark-700.woff2");
 execFileSync(process.env.PYTHON || "python3", [
   "-m", "fontTools.subset",
-  path.join(plexDir, "files", "ibm-plex-sans-jp-japanese-700-normal.woff2"),
+  path.join(plexPkg, "files", "ibm-plex-sans-jp-japanese-700-normal.woff2"),
   `--text=${chars.join("")}`,
   "--flavor=woff2",
-  `--output-file=${path.join(wordmarkDir, wordmarkFile)}`,
+  `--output-file=${subsetFile}`,
 ], { stdio: "inherit" });
-await copyFile(path.join(plexDir, "LICENSE"), path.join(wordmarkDir, "OFL.txt"));
+const wordmarkName = await writeHashed(wordmarkDir, subsetFile);
+await rm(tmp, { recursive: true, force: true });
+await copyFile(path.join(plexPkg, "LICENSE"), path.join(wordmarkDir, "OFL.txt"));
+console.log(`wordmark: subset of ${chars.join("")} in ${path.relative(root, wordmarkDir)}`);
 
-const wordmarkCss = [
-  `/* BEGIN wordmark: scripts/build-fonts.mjs が生成（@fontsource/ibm-plex-sans-jp ${plexVersion}、SIL OFL 1.1）。手で編集しない */`,
-  "/* ロゴの文字（ヘッダの h1）だけを含む IBM Plex Sans JP Bold のサブセット */",
-  "@font-face {",
-  '  font-family: "IBM Plex Sans JP Wordmark";',
-  "  font-style: normal;",
-  "  font-weight: 700;",
-  "  font-display: swap;",
-  `  src: url("/fonts/ibm-plex-sans-jp/${wordmarkFile}") format("woff2");`,
-  `  unicode-range: ${unicodeRange};`,
-  "}",
-  "/* END wordmark */",
+// ------------------------------------------------------------------
+// style.css の生成ブロック
+// ------------------------------------------------------------------
+
+const block = [
+  "/* BEGIN fonts: scripts/build-fonts.mjs が生成（pnpm fonts）。手で編集しない */",
+  `/* IBM Plex Mono（@fontsource/ibm-plex-mono ${await packageVersion(monoPkg)}、SIL OFL 1.1）: 数字用 */`,
+  ...monoFaces,
+  `/* IBM Plex Sans JP Bold（@fontsource/ibm-plex-sans-jp ${await packageVersion(plexPkg)}、SIL OFL 1.1）: ロゴの文字（ヘッダの h1）だけのサブセット */`,
+  fontFace({
+    family: "IBM Plex Sans JP Wordmark",
+    weight: 700,
+    url: `/fonts/ibm-plex-sans-jp/${wordmarkName}`,
+    range: chars.map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase()}`).join(", "),
+  }),
+  "/* END fonts */",
 ].join("\n");
 const stylePath = path.join(publicDir, "style.css");
 const style = await readFile(stylePath, "utf8");
-const BLOCK = /\/\* BEGIN wordmark:[\s\S]*?\/\* END wordmark \*\//;
-if (!BLOCK.test(style)) throw new Error("style.css has no BEGIN wordmark / END wordmark block");
-await writeFile(stylePath, style.replace(BLOCK, wordmarkCss));
-console.log(`wrote wordmark subset (${chars.join("")}) to ${path.relative(root, wordmarkDir)}`);
+const BLOCK = /\/\* BEGIN fonts:[\s\S]*?\/\* END fonts \*\//;
+if (!BLOCK.test(style)) throw new Error("style.css has no BEGIN fonts / END fonts block");
+await writeFile(stylePath, style.replace(BLOCK, block));
+console.log("style.css: updated the generated font block");

@@ -3,3 +3,8 @@
 /*
   Referrer-Policy: no-referrer
   Content-Security-Policy: default-src 'self'; connect-src 'self'
+
+# フォントはファイル名に内容のハッシュが入る（scripts/build-fonts.mjs）ので、1 年キャッシュして再検証しない。
+# HTML・CSS・JS はハッシュを持たないため、既定（max-age=0, must-revalidate）のまま。
+/fonts/*.woff2
+  Cache-Control: public, max-age=31536000, immutable
