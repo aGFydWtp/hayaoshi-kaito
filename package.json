@@ -13,7 +13,7 @@
     "lint": "biome check src client public tests scripts *.ts *.json *.jsonc *.html",
     "format": "biome format --write src client public tests scripts *.ts *.json *.jsonc",
     "cf-typegen": "wrangler types",
-    "release": "vite build && wrangler deploy",
+    "release": "vite build && node scripts/check-build.mjs && wrangler deploy",
     "fonts": "node scripts/build-fonts.mjs"
   },
   "devDependencies": {

@@ -1,3 +1,6 @@
+// デプロイは pnpm release（vite build → ビルド結果の確認 → wrangler deploy）で行う。
+// wrangler deploy を単体で実行しないこと: ビルドしないため、前回の vite build の結果（dist/）が古いままデプロイされる。
+// これは Vite への入力の設定で、vite build が dist/hayaoshi_kaito/wrangler.json（デプロイに使う設定）を書き出す。
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "hayaoshi-kaito",
