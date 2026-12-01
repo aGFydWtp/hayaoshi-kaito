@@ -88,7 +88,8 @@ export type FatalCloseCode = 4401 | 4404 | 4408 | 4409 | 4410;
 
 export type HelloMessage =
   | { type: "hello"; role: "participant"; clientId: string }
-  | { type: "hello"; role: "admin"; adminToken: string };
+  /** watchRanking: 順位ページを開いたまま（再）接続した（watch_ranking: true と同じ） */
+  | { type: "hello"; role: "admin"; adminToken: string; watchRanking?: boolean };
 
 export type ParticipantMessage =
   | { type: "join"; name: string }
@@ -110,7 +111,14 @@ export type AdminMessage =
   | { type: "set_settings"; allowResubmit: boolean }
   | { type: "get_round"; round: number; epoch: number }
   /** 問題のリセット: すべての問題の回答・正誤・画像を消して第1問（受付中）から始める。参加者・ルーム・設定は残す */
-  | { type: "reset_rounds" };
+  | { type: "reset_rounds" }
+  /**
+   * 最終順位を参加者に発表する（公開済みの問題がなければ何もしない）。発表は「次の問題」と問題のリセットで消える。
+   * epoch は publish などと同じ扱い
+   */
+  | { type: "announce_ranking"; epoch: number }
+  /** 順位ページを開いた・閉じた。開いている接続の state にだけ ranking（問ごとの順位を含む）を入れる */
+  | { type: "watch_ranking"; watching: boolean };
 
 export type ClientMessage = HelloMessage | ParticipantMessage | AdminMessage;
 
@@ -146,6 +154,22 @@ export interface ParticipantState {
   image: RoundImage | null;
   /** 公開済みのときだけ */
   results?: ResultRow[];
+  /** 最終順位を発表しているときだけ（問ごとの順位・内訳は入れない） */
+  ranking?: ParticipantRanking;
+}
+
+/** 参加者に発表する最終順位 */
+export interface ParticipantRanking {
+  /** 集計した問題（公開済みの問題。昇順） */
+  rounds: number[];
+  /** 最終順位の順 */
+  rows: Array<{ rank: number; tied: boolean; name: string; mine: boolean }>;
+}
+
+/** 主催者の順位ページの最終順位（src/shared/ranking.ts の Ranking） */
+export interface AdminRanking {
+  rounds: number[];
+  rows: Array<{ pid: number; name: string; rank: number; tied: boolean; perRound: Array<number | null> }>;
 }
 
 export interface AdminAnswerRow {
@@ -169,6 +193,10 @@ export interface AdminState {
   answers: AdminAnswerRow[];
   /** 表示中の問題（viewRound）の画像（なければ null） */
   image: RoundImage | null;
+  /** 最終順位を参加者に発表しているか */
+  rankingAnnounced: boolean;
+  /** 順位ページを開いている（watch_ranking）接続にだけ入れる */
+  ranking?: AdminRanking;
 }
 
 export type AckMessage =

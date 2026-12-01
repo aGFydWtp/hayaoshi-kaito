@@ -7,6 +7,7 @@ import { CheckIcon, InfoIcon } from "../lib/icons";
 import { ANSWER_MAX, answerLength, invalidAttrs, NAME_MAX, nameLength } from "../lib/limits";
 import { NameLimit } from "../lib/NameLimit";
 import { RoundImageButton, roundImageUrl } from "../lib/RoundImage";
+import { roundRangeText } from "../lib/rankingText";
 import type { ParticipantSession } from "./session";
 
 /** 回答の残りがこの文字数以下になったら数値を出し、読み上げる */
@@ -233,6 +234,62 @@ export function ResultsView({ state }: { state: ParticipantState }) {
       <RoundTitle round={state.question.round} compact />
       <h3 class="visually-hidden">全回答</h3>
       <AnswersList rows={state.results ?? []} highlight={(r) => r.mine} rowKey={(r) => r.pid} />
+    </>
+  );
+}
+
+/**
+ * 主催者が発表した最終順位。順位・同率・名前と、自分の行・自分の順位だけを出す
+ * （他人の問ごとの順位や内訳はサーバーから届かない）
+ */
+export function RankingView({ state }: { state: ParticipantState }) {
+  const ranking = state.ranking;
+  if (!ranking) return null;
+  const mine = ranking.rows.find((r) => r.mine);
+  return (
+    <>
+      <div class="rk-top">
+        <div class="rk-head">
+          <h2>最終順位</h2>
+          <p class="hint-text">{roundRangeText(ranking.rounds)}の結果</p>
+        </div>
+        {mine && (
+          <div class="my-rank">
+            <div class="my-rank-label">あなたの順位</div>
+            <div class="my-rank-value">
+              <span class="my-rank-num">
+                <span class="num">{mine.rank}</span>位
+              </span>
+              {mine.tied && <span class="my-rank-tie">同率</span>}
+            </div>
+          </div>
+        )}
+      </div>
+      <ol class="rk-list participant" aria-label="最終順位">
+        {ranking.rows.map((r) => (
+          <li
+            key={`${r.rank}:${r.name}`}
+            class={r.mine ? "mine" : undefined}
+            aria-current={r.mine ? "true" : undefined}
+          >
+            <div class="rk-place">
+              <span class={r.rank <= 3 ? "rk-rank top" : "rk-rank"}>
+                <span class="num">{r.rank}</span>位
+              </span>
+              {r.tied && <span class="rk-tie">同率</span>}
+            </div>
+            <div class="rk-who">
+              <div class="rk-name">
+                {r.name}
+                {r.mine && <span class="rk-you">（あなた）</span>}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p class="hint-text rk-note">
+        各問で正解した人を、回答が届いた順に 1位、2位…と数え、その成績で並べています。成績がまったく同じ人は同率です。
+      </p>
     </>
   );
 }

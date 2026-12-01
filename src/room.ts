@@ -19,6 +19,7 @@ import type {
   Role,
   RoundImage,
 } from "./shared/protocol";
+import { computeRanking, type Ranking } from "./shared/ranking";
 import { cleanAnswer, cleanName, isValidId, normalizeName, sniffImageType } from "./validation";
 
 // ルーム 1 つ = Durable Object 1 つ。状態はすべて SQLite に置き、接続ごとの属性は
@@ -33,6 +34,8 @@ interface Attachment {
   clientId?: string;
   pid?: number | null;
   viewRound?: number;
+  /** 主催者が順位ページを開いている（state に ranking を入れる） */
+  watchRanking?: boolean;
 }
 
 interface AnswerRow {
@@ -148,10 +151,10 @@ export interface StoredRoundImage {
   rev: number;
 }
 
-/** 配信先（6.3 節） */
+/** 配信先（6.3 節）。admins が "ranking" なら、順位ページを開いている主催者の接続にだけ配る */
 interface BroadcastTargets {
   participants: boolean;
-  admins: boolean;
+  admins: boolean | "ranking";
   except?: WebSocket;
 }
 
@@ -447,6 +450,8 @@ export class Room extends DurableObject<Env> {
         case "set_settings":
         case "get_round":
         case "reset_rounds":
+        case "announce_ranking":
+        case "watch_ranking":
           return this.sendError(ws, "unauthorized");
         default:
           return this.sendError(ws, "bad_request");
@@ -472,6 +477,10 @@ export class Room extends DurableObject<Env> {
         return this.handleGetRound(ws, att, msg);
       case "reset_rounds":
         return this.handleResetRounds();
+      case "announce_ranking":
+        return this.handleAnnounceRanking(ws, msg);
+      case "watch_ranking":
+        return this.handleWatchRanking(ws, att, msg);
       case "hello":
         return this.sendError(ws, "bad_request");
       case "join":
@@ -560,6 +569,8 @@ export class Room extends DurableObject<Env> {
         authed: true,
         role: "admin",
         viewRound: this.currentQuestion().round,
+        // 順位ページを開いたまま再接続した
+        watchRanking: msg.watchRanking === true,
       };
       ws.serializeAttachment(att);
       this.touchActivity();
@@ -633,6 +644,8 @@ export class Room extends DurableObject<Env> {
     ws.serializeAttachment(next);
     this.send(ws, this.participantState(next, this.sharedParticipantView()));
     this.send(ws, { type: "ack", for: "join" });
+    // 参加者は順位の対象なので、順位ページを開いている主催者と、発表中なら参加者にも配る
+    this.broadcast({ participants: this.rankingAnnounced(), admins: "ranking", except: ws });
   }
 
   private handleRename(ws: WebSocket, att: Attachment, msg: Msg): void {
@@ -648,7 +661,8 @@ export class Room extends DurableObject<Env> {
     this.send(ws, this.participantState(att, shared));
     this.send(ws, { type: "ack", for: "rename" });
     this.broadcast({
-      participants: shared.question.status === "published",
+      // 発表中は順位の名前も変わる
+      participants: shared.question.status === "published" || shared.ranking !== null,
       admins: true,
       except: ws,
     });
@@ -786,6 +800,8 @@ export class Room extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("INSERT INTO questions (round, status, created_at) VALUES (?, 'open', ?)", nextRound, Date.now());
       this.setMeta("current_round", String(nextRound));
+      // 最終順位の発表は次の問題を始めると消える（参加者の画面は回答に戻る）
+      this.sql.exec("DELETE FROM meta WHERE key = 'ranking_announced'");
     });
     // 全管理者接続の表示中ラウンドを新しい問題に切り替える（FR-5）
     for (const s of this.authedSockets("admin")) {
@@ -804,9 +820,9 @@ export class Room extends DurableObject<Env> {
     if (!row) return this.sendError(ws, "not_found");
     this.sql.exec("UPDATE answers SET mark = ? WHERE seq = ?", mark, seq as number);
     const current = this.currentQuestion();
-    // 受付中の問題の正誤は参加者に送らない（FR-21）
+    // 受付中の問題の正誤は参加者に送らない（FR-21）。発表中は順位が変わりうるので送る（順位は公開済みの問題だけで数える）
     this.broadcast({
-      participants: current.status === "published" && row.round === current.round,
+      participants: (current.status === "published" && row.round === current.round) || this.rankingAnnounced(),
       admins: true,
     });
   }
@@ -838,12 +854,33 @@ export class Room extends DurableObject<Env> {
       this.sql.exec("INSERT INTO questions (round, status, created_at) VALUES (1, 'open', ?)", Date.now());
       this.setMeta("current_round", "1");
       this.setMeta("epoch", String(this.epoch() + 1));
+      this.sql.exec("DELETE FROM meta WHERE key = 'ranking_announced'");
     });
     // 主催者の全接続の表示中の問題を第1問に戻す（次の問題へ進めたときと同じ）
     for (const s of this.authedSockets("admin")) {
       s.serializeAttachment({ ...getAttachment(s), viewRound: 1 });
     }
     this.broadcast({ participants: true, admins: true });
+  }
+
+  /** 最終順位を参加者に発表する。公開済みの問題がなければ何もしない（epoch は publish などと同じ扱い） */
+  private handleAnnounceRanking(ws: WebSocket, msg: Msg): void {
+    if (this.rejectStaleAdminOp(ws, msg)) return;
+    const published = this.sql.exec("SELECT 1 FROM questions WHERE status = 'published' LIMIT 1").toArray().length;
+    if (!published) {
+      this.send(ws, this.adminState(getAttachment(ws)));
+      return;
+    }
+    this.setMeta("ranking_announced", "1");
+    this.broadcast({ participants: true, admins: true });
+  }
+
+  /** 順位ページを開いた・閉じた（その接続の state にだけ問ごとの順位を含む ranking を入れる） */
+  private handleWatchRanking(ws: WebSocket, att: Attachment, msg: Msg): void {
+    if (typeof msg.watching !== "boolean") return this.sendError(ws, "bad_request");
+    const next: Attachment = { ...att, watchRanking: msg.watching };
+    ws.serializeAttachment(next);
+    this.send(ws, this.adminState(next));
   }
 
   private handleGetRound(ws: WebSocket, att: Attachment, msg: Msg): void {
@@ -864,6 +901,7 @@ export class Room extends DurableObject<Env> {
 
   /** 参加者 state のうち接続によらない部分（配信 1 回につき 1 度だけ計算する） */
   private sharedParticipantView(): {
+    ranking: Ranking | null;
     epoch: number;
     allowResubmit: boolean;
     question: Question;
@@ -872,6 +910,7 @@ export class Room extends DurableObject<Env> {
   } {
     const question = this.currentQuestion();
     return {
+      ranking: this.rankingAnnounced() ? this.roomRanking() : null,
       epoch: this.epoch(),
       allowResubmit: this.allowResubmit(),
       question,
@@ -918,10 +957,23 @@ export class Room extends DurableObject<Env> {
         mine: r.clientId === att.clientId,
       }));
     }
+    // 発表中だけ。他人の問ごとの順位や内訳は入れない（順位・同率・名前・自分の行か）
+    if (shared.ranking) {
+      state.ranking = {
+        rounds: shared.ranking.rounds,
+        rows: shared.ranking.rows.map((r) => ({
+          rank: r.rank,
+          tied: r.tied,
+          name: r.name,
+          mine: att.pid != null && r.pid === att.pid,
+        })),
+      };
+    }
     return state;
   }
 
-  private adminState(att: Attachment): AdminState {
+  /** ranking は配信 1 回のうちで順位を 1 度だけ計算するために渡す（なければここで計算する） */
+  private adminState(att: Attachment, ranking?: () => Ranking): AdminState {
     const current = this.currentQuestion();
     const rounds = this.sql
       .exec<{ round: number; status: QuestionStatus; answerCount: number }>(
@@ -949,7 +1001,34 @@ export class Room extends DurableObject<Env> {
         mark: r.mark,
       })),
       image: this.imageOf(viewRound),
+      rankingAnnounced: this.rankingAnnounced(),
+      ...(att.watchRanking ? { ranking: (ranking ?? (() => this.roomRanking()))() } : {}),
     };
+  }
+
+  /** ルームの最終順位（公開済みの問題・全参加者・今の名前） */
+  private roomRanking(): Ranking {
+    const participants = this.sql
+      .exec<{ pid: number; name: string }>("SELECT id AS pid, name FROM participants ORDER BY id")
+      .toArray();
+    const published = this.sql
+      .exec<{ round: number }>("SELECT round FROM questions WHERE status = 'published' ORDER BY round")
+      .toArray()
+      .map((r) => r.round);
+    const answers = this.sql
+      .exec<{ round: number; pid: number; seq: number; mark: Mark }>(
+        `SELECT a.round AS round, p.id AS pid, a.seq AS seq, a.mark AS mark
+           FROM answers a
+           JOIN participants p ON p.client_id = a.client_id
+           JOIN questions q ON q.round = a.round AND q.status = 'published'
+          WHERE a.mark = 'correct'`,
+      )
+      .toArray();
+    return computeRanking(participants, answers, published);
+  }
+
+  private rankingAnnounced(): boolean {
+    return this.getMeta("ranking_announced") === "1";
   }
 
   /** 問題の画像の情報（なければ null） */
@@ -1000,12 +1079,17 @@ export class Room extends DurableObject<Env> {
 
   private broadcast(targets: BroadcastTargets): void {
     let shared: ReturnType<Room["sharedParticipantView"]> | null = null;
+    let ranking: Ranking | null = null;
+    const rankingOnce = () => {
+      ranking ??= shared?.ranking ?? this.roomRanking();
+      return ranking;
+    };
     for (const s of this.ctx.getWebSockets()) {
       if (s === targets.except || s.readyState !== WebSocket.OPEN) continue;
       const att = getAttachment(s);
       if (!att.authed) continue;
-      if (att.role === "admin" && targets.admins) {
-        this.send(s, this.adminState(att));
+      if (att.role === "admin" && (targets.admins === true || (targets.admins === "ranking" && att.watchRanking))) {
+        this.send(s, this.adminState(att, rankingOnce));
       } else if (att.role === "participant" && targets.participants) {
         shared ??= this.sharedParticipantView();
         this.send(s, this.participantState(att, shared));

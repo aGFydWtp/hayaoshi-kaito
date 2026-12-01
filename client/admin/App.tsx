@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { AdminServerMessage } from "../../src/shared/protocol";
-import { CopyIcon, ResetIcon } from "../lib/icons";
+import { CopyIcon, RankingIcon, ResetIcon } from "../lib/icons";
 import { QrBlock } from "../lib/QrBlock";
 import { useCopyStatus } from "../lib/useCopyStatus";
 import { useRoomConnection } from "../lib/useRoomConnection";
 import { Board, focusedMarkSelector } from "./Board";
+import { RankingPage } from "./RankingPage";
 import { ResetRoundsDialog } from "./ResetRoundsDialog";
 import { AdminSession } from "./session";
 import { useSettingsDialog } from "./useSettingsDialog";
@@ -59,6 +60,38 @@ export function App({ roomId, adminToken }: Props) {
   const urlRef = useRef<HTMLTextAreaElement>(null);
   const settings = useSettingsDialog(dialogRef, buttonRef, urlRef);
   const [copyStatus, copy] = useCopyStatus();
+
+  // 最終順位のページ。history.pushState で積み、「ボードに戻る」・ブラウザの「戻る」でボードに戻る
+  // （URL は変えない。主催者トークンはフラグメントにあるので、今の URL のまま積む）
+  const [rankingOpen, setRankingOpen] = useState(false);
+  const rankingButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const sync = () => {
+      const open = (history.state as { hayaoshiRanking?: boolean } | null)?.hayaoshiRanking === true;
+      const wasOpen = s.rankingOpen;
+      setRankingOpen(open);
+      s.setRankingOpen(open);
+      // 順位ページから戻ったとき、開いていたページの要素（「ボードに戻る」など）が消えてフォーカスが外れたら、
+      // 順位のボタンに戻す（読み込んだ直後はフォーカスを動かさない）
+      if (wasOpen && !open) {
+        requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body) rankingButtonRef.current?.focus();
+        });
+      }
+    };
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const openRanking = () => {
+    history.pushState({ hayaoshiRanking: true }, "", location.href);
+    setRankingOpen(true);
+    s.setRankingOpen(true);
+  };
+  const backToBoard = () => {
+    if ((history.state as { hayaoshiRanking?: boolean } | null)?.hayaoshiRanking === true) history.back();
+  };
   /** 問題のリセットの確認を開いているか */
   const [confirmingReset, setConfirmingReset] = useState(false);
 
@@ -66,6 +99,7 @@ export function App({ roomId, adminToken }: Props) {
   let content = null;
   if (s.fatal) content = <p class="error section">{s.fatal}</p>;
   else if (!state) content = <p class="section">接続中…</p>;
+  else if (rankingOpen) content = <RankingPage state={state} session={s} onBack={backToBoard} />;
   else content = <Board state={state} session={s} adminToken={adminToken} refocus={refocus} />;
 
   return (
@@ -75,35 +109,50 @@ export function App({ roomId, adminToken }: Props) {
           <img class="brand-mark" src="/logo-mark.svg" alt="" width="16" height="16" aria-hidden="true" />
           <h1>早押し回答（主催者）</h1>
         </div>
-        <button
-          ref={buttonRef}
-          id="settings-open"
-          class="icon-button settings-button"
-          type="button"
-          aria-label="ルーム設定"
-          title="ルーム設定"
-          aria-haspopup="dialog"
-          aria-expanded={settings.expanded}
-          aria-controls="settings"
-          onClick={settings.onOpenClick}
-        >
-          <svg
-            aria-hidden="true"
-            focusable="false"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
+        <div class="header-actions">
+          {/* 最終順位のページ。開いている間は押された状態（もう一度押すとボードに戻る） */}
+          <button
+            ref={rankingButtonRef}
+            id="ranking-open"
+            class="ranking-nav"
+            type="button"
+            aria-pressed={rankingOpen}
+            onClick={rankingOpen ? backToBoard : openRanking}
           >
-            <path
-              stroke-width="3.5"
-              d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5M5.3 5.3l2.5 2.5M16.2 16.2l2.5 2.5M18.7 5.3l-2.5 2.5M7.8 16.2l-2.5 2.5"
-            />
-            <circle cx="12" cy="12" r="6" stroke-width="2" />
-            <circle cx="12" cy="12" r="2.5" stroke-width="2" />
-          </svg>
-        </button>
+            <RankingIcon />
+            <span class="ranking-nav-short">順位</span>
+            <span class="ranking-nav-long">最終順位</span>
+          </button>
+          <button
+            ref={buttonRef}
+            id="settings-open"
+            class="icon-button settings-button"
+            type="button"
+            aria-label="ルーム設定"
+            title="ルーム設定"
+            aria-haspopup="dialog"
+            aria-expanded={settings.expanded}
+            aria-controls="settings"
+            onClick={settings.onOpenClick}
+          >
+            <svg
+              aria-hidden="true"
+              focusable="false"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+            >
+              <path
+                stroke-width="3.5"
+                d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5M5.3 5.3l2.5 2.5M16.2 16.2l2.5 2.5M18.7 5.3l-2.5 2.5M7.8 16.2l-2.5 2.5"
+              />
+              <circle cx="12" cy="12" r="6" stroke-width="2" />
+              <circle cx="12" cy="12" r="2.5" stroke-width="2" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       {/* ルーム設定: 狭い画面では全画面のモーダルダイアログ、PC ではポップオーバー（useSettingsDialog が切り替える） */}

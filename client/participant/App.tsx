@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ParticipantServerMessage } from "../../src/shared/protocol";
 import { useRoomConnection } from "../lib/useRoomConnection";
 import { loadClientId, ParticipantSession } from "./session";
-import { AnswerForm, NameForm, PendingView, RenameForm, ResultsView, SubmittedView } from "./views";
+import { AnswerForm, NameForm, PendingView, RankingView, RenameForm, ResultsView, SubmittedView } from "./views";
 
 const ROOM_NOT_FOUND = "ルームが存在しないか期限切れです";
 
@@ -41,7 +41,7 @@ export function App({ roomId }: { roomId: string | null }) {
     // 画面の種類を body に示し、CSS でレイアウトを切り替える（名前入力は大きな見出し など）
     document.body.dataset.view = view;
     // 入力欄に戻らない画面では、送信に失敗した回答を捨てる。名前がなければ名前の変更は閉じる
-    if (view === "name" || view === "results" || view === "submitted") s.draft = null;
+    if (view === "name" || view === "ranking" || view === "results" || view === "submitted") s.draft = null;
     if (!me) s.renameOpen = false;
   });
 
@@ -50,6 +50,7 @@ export function App({ roomId }: { roomId: string | null }) {
   else if (view === "connecting" || !state) content = <p class="section">接続中…</p>;
   else if (view === "pending") content = <PendingView session={s} state={state} />;
   else if (view === "name") content = <NameForm key="name" session={s} />;
+  else if (view === "ranking") content = <RankingView state={state} />;
   else if (view === "results") content = <ResultsView state={state} />;
   else if (view === "submitted") content = <SubmittedView session={s} state={state} />;
   else {

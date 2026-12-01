@@ -1411,3 +1411,142 @@ html.confirm-open { overflow: hidden; }
     }
   }
 }
+
+/* ------------------------------------------------------------------
+ * 最終順位（主催者: client/admin/RankingPage.tsx、参加者: client/participant/views.tsx の RankingView）
+ * ------------------------------------------------------------------ */
+
+/* ヘッダの「順位」（設定ボタンのすぐ左）。順位ページを開いている間は押された状態（黒地） */
+.header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.ranking-nav { height: 44px; min-height: 44px; gap: 6px; padding: 0 10px 0 8px; }
+.ranking-nav[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.ranking-nav-long { display: none; }
+
+.rk-rank { display: inline-flex; align-items: baseline; gap: 2px; font-weight: 700; color: var(--ink); }
+.rk-rank.top { color: var(--accent); }
+.rk-rank .num { font-size: 30px; line-height: 1; letter-spacing: -0.02em; }
+.rk-tie { display: block; margin-top: 4px; font-weight: 700; color: var(--muted); }
+.rk-place { line-height: 1; }
+.rk-name { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+.rk-head { display: flex; flex-direction: column; gap: 6px; }
+.rk-head h2 { font-size: 28px; letter-spacing: 0.04em; }
+.rk-head h2:focus { outline: none; }
+.rk-head p { line-height: 1.5; }
+.rk-note { line-height: 1.6; padding: 20px 0 32px; }
+
+/* 1 人 1 行の一覧。行は交互に地の色を変え、画面の端まで広げる */
+.rk-list { margin: 0 -16px; padding: 0; list-style: none; }
+.rk-list li {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  min-height: 72px;
+  padding: 10px 16px;
+}
+.rk-list li:nth-child(even) { background: var(--disabled-bg); }
+.rk-who { min-width: 0; }
+.rk-breakdown { margin-top: 4px; color: var(--muted); }
+
+/* 主催者の順位ページ（狭い画面: 戻る → 見出し → 発表 → 一覧 → 並べ方） */
+.rk-page { display: flex; flex-direction: column; }
+.rk-back { align-self: flex-start; height: 44px; min-height: 44px; gap: 6px; margin-top: 12px; padding: 0 14px 0 10px; }
+.rk-page .rk-head { padding: 18px 0 16px; }
+.rk-announce { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; }
+.rk-announce .primary { min-height: 52px; padding: 0 16px; letter-spacing: 0.04em; }
+.rk-announce .hint-text { line-height: 1.5; }
+.rk-table-wrap,
+.rk-pc-only { display: none; }
+
+/* 参加者の順位（自分の順位のカードと、自分の行の枠） */
+body[data-view="ranking"]:not(.admin) main { padding-top: 18px; }
+.rk-top .rk-head { padding-bottom: 14px; }
+.my-rank {
+  margin-bottom: 18px;
+  padding: 14px 16px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.my-rank-label { font-weight: 700; }
+.my-rank-value { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; }
+.my-rank-num { display: inline-flex; align-items: baseline; gap: 2px; font-size: 24px; font-weight: 700; color: var(--accent); }
+.my-rank-num .num { font-size: 64px; line-height: 0.85; letter-spacing: -0.04em; }
+.my-rank-tie { font-size: 20px; font-weight: 700; }
+.rk-list.participant li { min-height: 60px; }
+.rk-list.participant li.mine {
+  margin: 0 8px;
+  padding: 10px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.rk-you { font-size: 18px; color: var(--muted); }
+
+@media (min-width: 960px) {
+  .ranking-nav { height: 48px; min-height: 48px; padding: 0 14px 0 12px; }
+  .ranking-nav svg { width: 22px; height: 22px; }
+  .ranking-nav-short { display: none; }
+  .ranking-nav-long { display: inline; }
+  body.admin .header-actions { gap: 10px; }
+
+  /* 主催者の順位ページ（PC: 上段に戻ると発表、見出しを横に並べ、問ごとの順位の表） */
+  .rk-page {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "back announce" "head head" "list list" "table table" "note note";
+    align-items: center;
+    column-gap: 24px;
+  }
+  .rk-back { grid-area: back; height: 48px; min-height: 48px; margin-top: 0; padding: 0 16px 0 12px; }
+  .rk-announce { grid-area: announce; flex-direction: row-reverse; align-items: center; justify-content: flex-start; gap: 16px; padding: 0; }
+  .rk-announce .primary { flex-shrink: 0; min-height: 60px; padding: 0 28px; font-size: 20px; }
+  .rk-announce .hint-text { text-align: right; }
+  .rk-announce .hint-text span { display: block; }
+  .rk-announce .hint-text .rk-sep { display: none; }
+  .rk-page .rk-head { grid-area: head; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; padding: 24px 0 20px; }
+  .rk-page .rk-head h2 { font-size: 32px; }
+  .rk-page .rk-head .rk-summary { font-size: 20px; }
+  .rk-page .rk-list { display: none; }
+  .rk-table-wrap { grid-area: table; display: block; overflow-x: auto; }
+  .rk-pc-only { display: inline; }
+  .rk-page .rk-note { grid-area: note; max-width: 960px; padding: 20px 0 0; }
+
+  .rk-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  .rk-table thead tr { border-bottom: 2px solid var(--ink); }
+  .rk-table thead th { padding: 10px 12px; font-weight: 700; color: var(--muted); text-align: left; white-space: nowrap; }
+  .rk-table .rk-col-rank { width: 130px; }
+  .rk-table .rk-col-round { width: 76px; text-align: center; }
+  .rk-table tbody tr { height: 56px; }
+  .rk-table tbody tr:nth-child(even) { background: var(--disabled-bg); }
+  .rk-table td,
+  .rk-table tbody th { padding: 0 12px; }
+  .rk-table .rk-place { white-space: nowrap; }
+  .rk-table .rk-rank .num { font-size: 28px; letter-spacing: 0; }
+  .rk-table .rk-tie { display: inline; margin: 0 0 0 10px; }
+  .rk-table .rk-name { font-size: 22px; text-align: left; }
+  .rk-table .rk-cell { text-align: center; font-size: 22px; }
+  .rk-table .rk-cell.first { color: var(--accent); }
+  .rk-table .rk-cell.none { font-size: 20px; color: #8a847a; }
+
+  /* 参加者の順位（PC: 見出しと自分の順位のカードを横に並べる） */
+  body[data-view="ranking"]:not(.admin):not(.top) main { max-width: 816px; padding-top: 40px; }
+  .rk-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; padding-bottom: 32px; }
+  .rk-top .rk-head { gap: 8px; padding: 0; }
+  .rk-top .rk-head h2 { font-size: 36px; }
+  .rk-top .rk-head p { font-size: 20px; }
+  .my-rank { min-width: 260px; margin: 0; padding: 16px 24px 18px; }
+  .my-rank-value { gap: 12px; }
+  .my-rank-num { font-size: 26px; }
+  .my-rank-num .num { font-size: 72px; }
+  .my-rank-tie { font-size: 22px; }
+  .rk-list.participant { margin: 0; }
+  .rk-list.participant li { grid-template-columns: 160px minmax(0, 1fr); column-gap: 16px; min-height: 56px; padding: 0 16px; }
+  .rk-list.participant li.mine { margin: 0; padding: 0 14px; }
+  .rk-list.participant .rk-rank .num { font-size: 28px; letter-spacing: 0; }
+  .rk-list.participant .rk-place { white-space: nowrap; }
+  .rk-list.participant .rk-tie { display: inline; margin: 0 0 0 10px; }
+  .rk-list.participant .rk-name { font-size: 22px; }
+  .rk-top + .rk-list + .rk-note { padding: 20px 0 0; }
+}

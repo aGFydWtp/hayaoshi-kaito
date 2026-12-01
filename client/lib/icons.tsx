@@ -216,3 +216,31 @@ export function ResetIcon() {
     </svg>
   );
 }
+
+/** 最終順位（表彰台、20px。PC では CSS で 22px にする） */
+export function RankingIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      aria-hidden="true"
+      focusable="false"
+      stroke-width="2"
+      stroke-linejoin="miter"
+    >
+      <path d="M2 17.5h16M3 17.5V11h4.5v6.5M7.5 17.5V4h5v13.5M12.5 17.5V13H17v4.5" />
+    </svg>
+  );
+}
+
+/** 戻る（左向きの矢印、20px） */
+export function BackIcon() {
+  return (
+    <SvgIcon size={20} strokeWidth="2.5" square>
+      <path d="M16.5 10H4.5M9 5l-5 5 5 5" />
+    </SvgIcon>
+  );
+}

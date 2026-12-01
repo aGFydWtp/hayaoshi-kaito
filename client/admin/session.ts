@@ -20,6 +20,8 @@ export class AdminSession {
    * 届いた state でセレクトを元の問題へ戻さない。確定・送信失敗・一定時間で解除する
    */
   pendingViewRound: number | null = null;
+  /** 順位ページを開いている（サーバーに watch_ranking で知らせ、再接続の hello にも付ける） */
+  rankingOpen = false;
   private pendingTimer: ReturnType<typeof setTimeout> | null = null;
   private send: Send = () => false;
 
@@ -34,7 +36,7 @@ export class AdminSession {
   // ------------------------------------------------------------------
 
   onOpen(adminToken: string, send: Send): void {
-    send({ type: "hello", role: "admin", adminToken });
+    send({ type: "hello", role: "admin", adminToken, ...(this.rankingOpen ? { watchRanking: true } : {}) });
   }
 
   onMessage(msg: AdminServerMessage): void {
@@ -141,6 +143,20 @@ export class AdminSession {
   /** 問題のリセット（確認は画面の ResetRoundsDialog で済ませる）。送れたら true */
   resetRounds(): boolean {
     return this.send({ type: "reset_rounds" });
+  }
+
+  /** 順位ページを開いた・閉じた。送れなくても、再接続の hello で知らせる */
+  setRankingOpen(open: boolean): void {
+    if (this.rankingOpen === open) return;
+    this.rankingOpen = open;
+    this.send({ type: "watch_ranking", watching: open });
+    this.onChange();
+  }
+
+  /** 最終順位を参加者に発表する */
+  announceRanking(): void {
+    if (!this.state) return;
+    this.send({ type: "announce_ranking", epoch: this.state.epoch });
   }
 
   /** 送り直しの設定。送れなかったときは表示をサーバーの値に戻す（state 受信で確定する） */
