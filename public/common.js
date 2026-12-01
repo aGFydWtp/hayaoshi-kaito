@@ -368,10 +368,24 @@ export function answerLength(value) {
 const RING_LENGTH = 2 * Math.PI * 10;
 
 /**
- * 残り文字数の表示（X 風のリング。残り warn 文字以下で数値を出し、読み上げる）。
- * update(value) は上限以内なら true を返す（送信ボタンの有効・無効に使う）
+ * 入力欄の不正状態を読み上げ向けに示す: aria-invalid と、理由の要素への aria-describedby を付け外しする
  */
-export function charCounter({ max, warn, length }) {
+export function setInvalid(input, invalid, describedById) {
+  if (invalid) {
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", describedById);
+  } else {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+  }
+}
+
+/**
+ * 残り文字数の表示（X 風のリング。残り warn 文字以下で数値を出し、読み上げる）。
+ * update(value) は上限以内なら true を返す（送信ボタンの有効・無効に使う）。
+ * liveId は読み上げ用の文の要素の id（上限超過時に入力欄の aria-describedby から指す）
+ */
+export function charCounter({ max, warn, length, liveId }) {
   const bar = svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-bar" });
   const ring = svgEl("svg", { class: "ring", viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, [
     svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-track" }),
@@ -379,7 +393,7 @@ export function charCounter({ max, warn, length }) {
   ]);
   const remainEl = el("span", { className: "counter-remain num", attrs: { "aria-hidden": "true" } });
   // 残りわずかのときだけ内容が変わる（それ以外は空のまま）ので、打鍵ごとには読み上げない
-  const live = el("span", { className: "visually-hidden", attrs: { "aria-live": "polite" } });
+  const live = el("span", { className: "visually-hidden", attrs: { id: liveId, "aria-live": "polite" } });
   const root = el("div", { className: "counter" }, [remainEl, ring, live]);
   function update(value) {
     const used = length(value);

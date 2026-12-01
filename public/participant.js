@@ -5,6 +5,7 @@ import {
   answersList,
   charCounter,
   createConnection,
+  setInvalid,
   el,
   icons,
   nameLength,
@@ -238,7 +239,7 @@ function renderNameForm() {
     attrs: { type: "text", id: "name-input", maxlength: "40", autocomplete: "off", required: "" },
   });
   const submitButton = el("button", { className: "primary block", text: "参加", attrs: { type: "submit" } });
-  const limit = attachNameLimit(input, submitButton);
+  const limit = attachNameLimit(input, submitButton, "name-limit");
   const form = el("form", { className: "stack entry-form" }, [
     el("label", { text: "名前", attrs: { for: "name-input" } }),
     input,
@@ -263,8 +264,8 @@ const ANSWER_WARN = 20;
  * 名前の欄: 上限（サーバーと同じ数え方）を超えたときだけ、欄の下に注意を出して送信ボタンを押せなくする。
  * 上限以内では何も出さない
  */
-function attachNameLimit(input, submitButton) {
-  const message = el("p", { className: "error name-limit", attrs: { role: "alert" } });
+function attachNameLimit(input, submitButton, messageId) {
+  const message = el("p", { className: "error name-limit", attrs: { id: messageId, role: "alert" } });
   message.hidden = true;
   const sync = () => {
     const over = nameLength(input.value) > NAME_MAX;
@@ -273,6 +274,7 @@ function attachNameLimit(input, submitButton) {
     if (over === !message.hidden) return;
     message.textContent = over ? `名前は ${NAME_MAX} 文字以内にしてください` : "";
     message.hidden = !over;
+    setInvalid(input, over, messageId);
   };
   input.addEventListener("input", sync);
   sync();
@@ -289,10 +291,12 @@ function renderAnswerForm() {
   if (draft !== null) input.value = draft;
   else if (editing && state.myAnswer) input.value = state.myAnswer.answer;
   draft = null;
-  const counter = charCounter({ max: ANSWER_MAX, warn: ANSWER_WARN, length: answerLength });
+  const counter = charCounter({ max: ANSWER_MAX, warn: ANSWER_WARN, length: answerLength, liveId: "answer-counter" });
   const submitButton = el("button", { className: "primary block", text: "送信", attrs: { type: "submit" } });
   const syncCounter = () => {
-    submitButton.disabled = !counter.update(input.value);
+    const ok = counter.update(input.value);
+    submitButton.disabled = !ok;
+    setInvalid(input, !ok, "answer-counter");
   };
   input.addEventListener("input", syncCounter);
   syncCounter();
@@ -373,7 +377,7 @@ function renderResults() {
 // ------------------------------------------------------------------
 
 // 名前変更にも名前入力と同じ上限の注意を付ける
-const renameLimit = attachNameLimit(renameInput, renameForm.querySelector('button[type="submit"]'));
+const renameLimit = attachNameLimit(renameInput, renameForm.querySelector('button[type="submit"]'), "rename-limit");
 renameInput.after(renameLimit.root);
 
 document.getElementById("rename-open").addEventListener("click", () => {
