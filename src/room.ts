@@ -1,13 +1,22 @@
 // biome-ignore-all lint/correctness/noVoidTypeReturn: void のメソッドで `return this.sendError(...)` として早期に抜ける書き方をそろえて使う
 import { DurableObject } from "cloudflare:workers";
+import type {
+  AckMessage,
+  AdminState,
+  ErrorCode,
+  ErrorMessage,
+  Mark,
+  ParticipantState,
+  Question,
+  QuestionStatus,
+  Role,
+} from "./shared/protocol";
 import { cleanAnswer, cleanName, isValidId, normalizeName } from "./validation";
 
 // ルーム 1 つ = Durable Object 1 つ。状態はすべて SQLite に置き、接続ごとの属性は
 // WebSocket の attachment に保持する（Hibernation 対応）。
 
-type Role = "participant" | "admin";
-type Mark = "correct" | "wrong" | null;
-type QuestionStatus = "open" | "published";
+// 通信のメッセージの型は src/shared/protocol.ts（画面と共有する）。
 
 /** 接続ごとの属性（serializeAttachment で保持） */
 interface Attachment {
@@ -16,11 +25,6 @@ interface Attachment {
   clientId?: string;
   pid?: number | null;
   viewRound?: number;
-}
-
-interface Question {
-  round: number;
-  status: QuestionStatus;
 }
 
 interface AnswerRow {
@@ -32,19 +36,6 @@ interface AnswerRow {
   mark: Mark;
   clientId: string;
 }
-
-type ErrorCode =
-  | "bad_request"
-  | "unauthorized"
-  | "not_joined"
-  | "invalid_name"
-  | "name_taken"
-  | "invalid_answer"
-  | "not_accepting"
-  | "already_submitted"
-  | "not_found"
-  | "rate_limited"
-  | "room_full";
 
 const ERROR_MESSAGES: Record<ErrorCode, string> = {
   bad_request: "不正なリクエストです",
@@ -80,7 +71,7 @@ const MAX_MESSAGE_BYTES = 4096;
 const RATE_PER_SEC = 5;
 const RATE_BURST = 10;
 const RATE_MAX_CONSECUTIVE_VIOLATIONS = 10;
-/** ハートビートの文字列（public/common.js と一致させる） */
+/** ハートビートの文字列（client/lib/connection.ts・public/common.js と一致させる） */
 export const HEARTBEAT_PING = "ping";
 export const HEARTBEAT_PONG = "pong";
 
@@ -606,10 +597,7 @@ export class Room extends DurableObject<Env> {
     };
   }
 
-  private participantState(
-    att: Attachment,
-    shared: ReturnType<Room["sharedParticipantView"]>,
-  ): Record<string, unknown> {
+  private participantState(att: Attachment, shared: ReturnType<Room["sharedParticipantView"]>): ParticipantState {
     const me =
       att.pid != null
         ? (this.sql
@@ -626,9 +614,9 @@ export class Room extends DurableObject<Env> {
             )
             .toArray()[0]
         : undefined;
-    const state: Record<string, unknown> = {
+    const state: ParticipantState = {
       type: "state",
-      roomId: this.getMeta("room_id"),
+      roomId: this.roomIdValue(),
       allowResubmit: shared.allowResubmit,
       me: me ? { pid: me.pid, name: me.name } : null,
       question: shared.question,
@@ -648,7 +636,7 @@ export class Room extends DurableObject<Env> {
     return state;
   }
 
-  private adminState(att: Attachment): Record<string, unknown> {
+  private adminState(att: Attachment): AdminState {
     const current = this.currentQuestion();
     const rounds = this.sql
       .exec<{ round: number; status: QuestionStatus; answerCount: number }>(
@@ -661,7 +649,7 @@ export class Room extends DurableObject<Env> {
       att.viewRound != null && att.viewRound >= 1 && att.viewRound <= current.round ? att.viewRound : current.round;
     return {
       type: "state",
-      roomId: this.getMeta("room_id"),
+      roomId: this.roomIdValue(),
       allowResubmit: this.allowResubmit(),
       currentRound: current.round,
       rounds,
@@ -738,7 +726,7 @@ export class Room extends DurableObject<Env> {
   }
 
   /** submit の ack。冪等一致のときに端末が状態を合わせられるよう、現在の回答を添える */
-  private submitAck(submitId: string, round: number, clientId: string): Record<string, unknown> {
+  private submitAck(submitId: string, round: number, clientId: string): AckMessage {
     const my = this.sql
       .exec<{ answer: string; submit_id: string }>(
         "SELECT answer, submit_id FROM answers WHERE round = ? AND client_id = ?",
@@ -755,7 +743,8 @@ export class Room extends DurableObject<Env> {
   }
 
   private sendError(ws: WebSocket, code: ErrorCode): void {
-    this.send(ws, { type: "error", code, message: ERROR_MESSAGES[code] });
+    const error: ErrorMessage = { type: "error", code, message: ERROR_MESSAGES[code] };
+    this.send(ws, error);
   }
 
   // ------------------------------------------------------------------
@@ -792,6 +781,11 @@ export class Room extends DurableObject<Env> {
 
   private roomExists(): boolean {
     return this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length > 0;
+  }
+
+  /** state に載せる roomId（state はルームがあるときだけ送るので、必ず値がある） */
+  private roomIdValue(): string {
+    return this.getMeta("room_id") ?? "";
   }
 
   private getMeta(key: string): string | null {
