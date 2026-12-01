@@ -207,9 +207,32 @@ describe("回答の順序と送信判定", () => {
     await a.expectError("invalid_answer");
     a.send({ type: "submit", round: 1, answer: "あ".repeat(201), submitId: "s-2" });
     await a.expectError("invalid_answer");
-    // 改行は空白に置換して受け付ける。200 文字ちょうどは可
-    const st = await submit(a, 1, `  一行目\n二行目${"い".repeat(190)}  `, "s-3");
-    expect((st.myAnswer as { answer: string }).answer).toBe(`一行目 二行目${"い".repeat(190)}`);
+    // 改行も 1 文字と数える: 改行込みで 201 文字は不可
+    a.send({ type: "submit", round: 1, answer: `一\n${"あ".repeat(199)}`, submitId: "s-2b" });
+    await a.expectError("invalid_answer");
+    // 改行は残して受け付ける（前後の空白・改行は除く）。改行込みで 200 文字ちょうどは可
+    const st = await submit(a, 1, `  \n一行目\n二行目${"い".repeat(192)}\n  `, "s-3");
+    expect((st.myAnswer as { answer: string }).answer).toBe(`一行目\n二行目${"い".repeat(192)}`);
+  });
+
+  it("改行: CRLF / CR は LF にそろえ、改行以外の制御文字は空白に置換する", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    const a = await TestClient.joined(roomId, "c-nl", "Alice");
+    const st = await submit(a, 1, "一行目\r\n二行目\r三行目\t四\u0000五\n\n六", "s-nl");
+    const expected = "一行目\n二行目\n三行目 四 五\n\n六";
+    expect((st.myAnswer as { answer: string }).answer).toBe(expected);
+    const adminState = (await admin.sync()).at(-1)!;
+    expect(answersOf(adminState)[0]!.answer).toBe(expected);
+  });
+
+  it("絵文字（サロゲートペア）はコードポイントで数え、200 個まで受け付ける", async () => {
+    const { roomId } = await createRoom();
+    const a = await TestClient.joined(roomId, "c-emoji", "Alice");
+    a.send({ type: "submit", round: 1, answer: "😀".repeat(201), submitId: "s-e1" });
+    await a.expectError("invalid_answer");
+    const st = await submit(a, 1, "😀".repeat(200), "s-e2");
+    expect((st.myAnswer as { answer: string }).answer).toBe("😀".repeat(200));
   });
 });
 

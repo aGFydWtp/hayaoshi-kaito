@@ -30,13 +30,16 @@ export function normalizeName(cleaned: string): string {
   return cleaned.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
 }
 
+/** 改行（LF）以外の制御文字 */
+const CONTROL_CHARS_EXCEPT_LF = /[^\P{Cc}\n]/gu;
+
 /**
- * FR-14: 制御文字（改行を含む）を空白に置換し、前後の空白を除いて 1〜200 文字。
- * 範囲外なら null。
+ * FR-14: 改行は残す（CRLF / CR は LF にそろえる）。改行以外の制御文字は空白に置換し、
+ * 前後の空白・改行を除いて 1〜200 文字（改行も 1 文字と数える）。範囲外なら null。
  */
 export function cleanAnswer(input: unknown): string | null {
   if (typeof input !== "string") return null;
-  const s = input.replace(CONTROL_CHARS, " ").trim();
+  const s = input.replace(/\r\n?/g, "\n").replace(CONTROL_CHARS_EXCEPT_LF, " ").trim();
   const len = codePointLength(s);
   if (len < 1 || len > ANSWER_MAX) return null;
   return s;
