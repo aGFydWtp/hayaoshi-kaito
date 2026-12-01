@@ -326,11 +326,17 @@ describe("静的アセット（Worker を経由した場合）", () => {
     expect(html).toContain("参加者の使い方");
   });
 
-  it("主催者画面のスクリプトと共通ファイルを配信する", async () => {
-    for (const path of ["/common.js", "/qr.js", "/vendor/qrcode-generator.js"]) {
+  it("移行前の画面のスクリプト（ビルドしない JS）はもう配信しない", async () => {
+    for (const path of [
+      "/top.js",
+      "/participant.js",
+      "/admin.js",
+      "/common.js",
+      "/qr.js",
+      "/vendor/qrcode-generator.js",
+    ]) {
       const res = await fetchWorker(path);
-      expect(res.status, path).toBe(200);
-      expect(res.headers.get("Content-Type"), path).toMatch(/javascript/);
+      expect(res.status, path).toBe(404);
       await res.body?.cancel();
     }
   });
@@ -353,7 +359,7 @@ describe("静的アセット（Worker を経由した場合）", () => {
 
   it("HTML・CSS・ハッシュなしの JS は毎回再検証させる", async () => {
     const { roomId } = await createRoom();
-    for (const path of ["/", "/style.css", "/common.js", `/r/${roomId}`, `/r/${roomId}/admin`]) {
+    for (const path of ["/", "/style.css", `/r/${roomId}`, `/r/${roomId}/admin`]) {
       const res = await fetchWorker(path);
       expect(res.headers.get("Cache-Control"), path).toBe("public, max-age=0, must-revalidate");
       expect(res.headers.get("ETag"), path).toBeTruthy();

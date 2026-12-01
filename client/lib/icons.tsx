@@ -1,7 +1,7 @@
-// アイコン（インライン SVG。色は currentColor で CSS から決める。public/common.js の icons と同じ形）
+// アイコン（インライン SVG。色は currentColor で CSS から決める）
 import type { ComponentChildren } from "preact";
 
-/** public/common.js の svgIcon と同じ属性の SVG（size × size、線は currentColor） */
+/** アイコンの SVG（size × size、線は currentColor） */
 function SvgIcon(props: { size: number; strokeWidth: string; square?: boolean; children: ComponentChildren }) {
   return (
     <svg

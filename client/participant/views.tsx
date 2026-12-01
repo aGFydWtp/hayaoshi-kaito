@@ -1,4 +1,4 @@
-// 参加者画面の各画面（public/participant.js の render* と同じ DOM）
+// 参加者画面の各画面
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ParticipantState } from "../../src/shared/protocol";
 import { AnswersList, RoundLabel } from "../lib/AnswersList";

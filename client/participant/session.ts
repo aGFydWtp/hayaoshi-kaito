@@ -1,4 +1,4 @@
-// 参加者画面の状態と、サーバーとのやり取りの手順（public/participant.js の状態管理をそのまま移したもの）。
+// 参加者画面の状態と、サーバーとのやり取りの手順（移行前の public/participant.js の状態管理をそのまま移したもの）。
 // 画面（Preact）からは独立させ、変化したら onChange で知らせる
 import type { AckMessage, ErrorMessage, ParticipantServerMessage, ParticipantState } from "../../src/shared/protocol";
 import type { Send } from "../lib/connection";

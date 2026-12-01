@@ -9,7 +9,7 @@ export interface CopyStatus {
 }
 
 /**
- * クリップボードにコピーし、結果をボタンの下の行（role="status"）で知らせる（public/common.js の copyText と同じ振る舞い）。
+ * クリップボードにコピーし、結果をボタンの下の行（role="status"）で知らせる。
  * ボタンの表示は変えない（幅が変わって URL 欄が動かないように）。結果は 3 秒で消す
  */
 export function useCopyStatus(): [CopyStatus, (text: string) => Promise<void>] {

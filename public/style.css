@@ -694,7 +694,7 @@ input.url-line {
  * 回答一覧（参加者の公開後一覧・管理者の判定一覧）
  * ------------------------------------------------------------------ */
 
-/* 順位の列幅（--rank-w）は最大桁数で決める（common.js が rank-d1〜d3 を付ける） */
+/* 順位の列幅（--rank-w）は最大桁数で決める（client/lib/AnswersList.tsx が rank-d1〜d3 を付ける） */
 .answers { --rank-w: 24px; margin: 0; padding: 0; list-style: none; }
 .answers.rank-d2,
 .answers.rank-d3 { --rank-w: 40px; }

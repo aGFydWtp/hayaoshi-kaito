@@ -11,7 +11,7 @@ interface Props {
 }
 
 /**
- * 残り文字数の表示（X 風のリング）。public/common.js の charCounter と同じ DOM。
+ * 残り文字数の表示（X 風のリング）。
  * 読み上げの文は残りわずかのときだけ内容が変わる（それ以外は空のまま）ので、打鍵ごとには読み上げない
  */
 export function CharCounter({ used, max, warn, liveId }: Props) {

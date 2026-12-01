@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { Mark } from "../../src/shared/protocol";
 import { BatsuIcon, MaruIcon } from "./icons";
 
-/** 「第N問」の N を等幅数字で表示する（public/common.js の roundLabel と同じ形） */
+/** 「第N問」の N を等幅数字で表示する */
 export function RoundLabel({ round, suffix = "問" }: { round: number; suffix?: string }) {
   return (
     <>
@@ -49,7 +49,7 @@ interface Props<R extends AnswerRowView> {
   rowKey?: (row: R, index: number) => string | number;
 }
 
-/** 回答一覧（順位・名前・回答・正誤）。public/common.js の answersList と同じ DOM */
+/** 回答一覧（順位・名前・回答・正誤）。参加者画面の結果と主催者画面の判定で共有する */
 export function AnswersList<R extends AnswerRowView>({ rows, highlight, actions, className, rowKey }: Props<R>) {
   // 順位の列幅は最大桁数で決める（全行で列をそろえる）。1 桁なら細い列
   const digits = Math.min(3, Math.max(1, ...rows.map((r) => String(r.rank).length)));

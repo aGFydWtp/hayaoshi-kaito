@@ -42,7 +42,7 @@ const OPEN_TIMEOUT_MS = Number(env.OPEN_TIMEOUT_MS || 600000);
 const RESUBMIT_USERS = parseList(env.RESUBMIT_USERS || "2,5,11");
 const RESUBMIT_DELAY_MS = Number(env.RESUBMIT_DELAY_MS || 2000);
 const RETRY_USERS = parseList(env.RETRY_USERS || "3,8");
-const PING_INTERVAL_MS = 25000; // same as public/common.js
+const PING_INTERVAL_MS = 25000; // same as client/lib/connection.ts
 const OPEN_GRACE_MS = Number(env.OPEN_GRACE_MS || 3000);
 
 if (!TARGET || !/^[a-z2-7]{12}$/.test(ROOM_ID)) {
