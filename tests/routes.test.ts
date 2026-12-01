@@ -324,6 +324,8 @@ describe("静的アセット（Worker を経由した場合）", () => {
     const html = await res.text();
     expect(html).toContain("主催者の使い方");
     expect(html).toContain("参加者の使い方");
+    // 参加者の使い方を先に置く
+    expect(html.indexOf("参加者の使い方")).toBeLessThan(html.indexOf("主催者の使い方"));
   });
 
   it("移行前の画面のスクリプト（ビルドしない JS）はもう配信しない", async () => {

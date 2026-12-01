@@ -269,26 +269,10 @@ function MiniResults() {
   );
 }
 
+/** 使い方。参加者の使い方を先に、主催者の使い方をあとに置く */
 export function Howto() {
   return (
     <div id="howto">
-      <section class="howto howto-host" aria-labelledby="how-heading">
-        <h2 id="how-heading">主催者の使い方</h2>
-        <ol class="howto-steps">
-          <li class="howto-step">
-            <Step num={1} title="ルームを作る" desc="参加者 URL と主催者 URL が発行されます。" />
-          </li>
-          <li class="howto-step">
-            <Step num={2} title="URL か QR を参加者に共有" desc="参加者は名前と回答を入力するだけです。" />
-          </li>
-          <li class="howto-step">
-            <Step num={3} numClass="mini-anim mini-hn" title="回答が届いた順に並ぶ" desc="公開して ○ × を付けます。" />
-            <MiniBoard />
-          </li>
-        </ol>
-        <p class="top-note mob-only">{NOTE_EXPIRY}</p>
-      </section>
-
       <section class="howto howto-join" aria-labelledby="join-heading">
         <h2 id="join-heading">参加者の使い方</h2>
         <ol class="howto-steps">
@@ -319,6 +303,23 @@ export function Howto() {
         <p class="top-note mob-only">
           主催者が許可していれば、送信後に修正して送り直せます（到着順は最後になります）。
         </p>
+      </section>
+
+      <section class="howto howto-host" aria-labelledby="how-heading">
+        <h2 id="how-heading">主催者の使い方</h2>
+        <ol class="howto-steps">
+          <li class="howto-step">
+            <Step num={1} title="ルームを作る" desc="参加者 URL と主催者 URL が発行されます。" />
+          </li>
+          <li class="howto-step">
+            <Step num={2} title="URL か QR を参加者に共有" desc="参加者は名前と回答を入力するだけです。" />
+          </li>
+          <li class="howto-step">
+            <Step num={3} numClass="mini-anim mini-hn" title="回答が届いた順に並ぶ" desc="公開して ○ × を付けます。" />
+            <MiniBoard />
+          </li>
+        </ol>
+        <p class="top-note mob-only">{NOTE_EXPIRY}</p>
       </section>
     </div>
   );

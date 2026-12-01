@@ -299,8 +299,10 @@ main > .error,
 
 /* 使い方: 手順の番号・見出し・説明、必要なら画面の見本（装飾。aria-hidden） */
 .howto { display: flex; flex-direction: column; gap: 20px; }
-.howto-host { padding-top: 56px; }
-.howto-join { padding-top: 48px; padding-bottom: 16px; }
+/* 使い方の節の間隔は並び順で決める（最初の節は作成ボタンの 56px 下、最後の節の下に 16px） */
+.howto:first-child { padding-top: 56px; }
+.howto + .howto { padding-top: 48px; }
+.howto:last-child { padding-bottom: 16px; }
 .howto h2 { font-size: 24px; }
 .howto-steps { display: flex; flex-direction: column; gap: 24px; margin: 0; padding: 0; list-style: none; }
 .howto-step {
@@ -1055,8 +1057,9 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   /* 使い方: 3 列。主催者は手順 1・2 を左の列に積み、手順 3 の見本を右 2 列に広げる */
   .howto { display: block; }
   .howto h2 { margin-bottom: 24px; }
-  .howto-host { padding-top: 56px; }
-  .howto-join { padding-top: 72px; padding-bottom: 0; }
+  .howto:first-child { padding-top: 56px; }
+  .howto + .howto { padding-top: 72px; }
+  .howto:last-child { padding-bottom: 0; }
   .howto-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px 40px; }
   .howto-step { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; }
   .howto-text { display: contents; }

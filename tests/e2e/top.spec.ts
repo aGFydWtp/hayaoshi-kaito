@@ -30,6 +30,15 @@ test("使い方の 2 つの節と作成ボタンを表示する", async ({ page,
   const join = page.getByRole("region", { name: "参加者の使い方" });
   await expect(host).toBeVisible();
   await expect(join).toBeVisible();
+  // 参加者の使い方を先に、主催者の使い方をあとに置く
+  await expect(page.locator("#howto > section > h2")).toHaveText(["参加者の使い方", "主催者の使い方"]);
+  // 最初の節は作成ボタン（PC では 24 時間の注意）の 56px 下から始まる
+  const gap = await page.evaluate(() => {
+    const createRow = document.querySelector("#create-row")?.getBoundingClientRect();
+    const first = document.querySelector("#howto > section > h2")?.getBoundingClientRect();
+    return createRow && first ? Math.round(first.top - createRow.bottom) : null;
+  });
+  expect(gap).toBe(56);
   await expect(host.locator(".howto-title")).toHaveText([
     "ルームを作る",
     "URL か QR を参加者に共有",
