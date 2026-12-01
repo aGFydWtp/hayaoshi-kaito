@@ -424,7 +424,10 @@ test("ルーム設定で参加者 URL をコピーし、QR コードをコピー
 test("主催者 URL のトークンが違えば知らせを出し、再接続しない（4401）", async ({ page, request }) => {
   const { roomId } = await createRoom(request);
   let connections = 0;
-  page.on("websocket", () => connections++);
+  // 開発サーバーの HMR の WebSocket は数えない
+  page.on("websocket", (ws) => {
+    if (ws.url().includes("/api/rooms/")) connections++;
+  });
   await page.goto(adminPath(roomId, "x".repeat(43)));
   await expect(page.locator("#app .error")).toHaveText("主催者 URL が無効です");
   await page.waitForTimeout(1500);
@@ -435,7 +438,10 @@ test("主催者 URL のトークンが違えば知らせを出し、再接続し
 test("主催者 URL にトークンがなければ接続せずに知らせを出す", async ({ page, request }) => {
   const { roomId } = await createRoom(request);
   let connections = 0;
-  page.on("websocket", () => connections++);
+  // 開発サーバーの HMR の WebSocket は数えない
+  page.on("websocket", (ws) => {
+    if (ws.url().includes("/api/rooms/")) connections++;
+  });
   await page.goto(`/r/${roomId}/admin`);
   await expect(page.locator("#app .error")).toHaveText("主催者 URL が無効です");
   await page.waitForTimeout(500);

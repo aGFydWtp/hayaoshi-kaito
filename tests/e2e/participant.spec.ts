@@ -278,7 +278,10 @@ const DEV_DROPS_IMMEDIATE_CLOSE = process.env.E2E_SERVER === "dev";
 test("存在しないルームは期限切れの知らせを出し、再接続しない（4404）", async ({ page }) => {
   test.skip(DEV_DROPS_IMMEDIATE_CLOSE, "vite dev は直後の切断（4404）を中継しない");
   let connections = 0;
-  page.on("websocket", () => connections++);
+  // 開発サーバーの HMR の WebSocket は数えない
+  page.on("websocket", (ws) => {
+    if (ws.url().includes("/api/rooms/")) connections++;
+  });
   await page.goto(participantPath("zzzzzzzzzzzz"));
   await expect(page.locator("#app .error")).toHaveText("ルームが存在しないか期限切れです");
   await expect(status(page)).toBeHidden();
