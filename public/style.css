@@ -490,7 +490,9 @@ input.url-line {
   font-family: var(--font-num);
   font-weight: 500;
 }
-.copy-row button { flex-shrink: 0; min-height: 52px; }
+/* 「コピーしました」が 1 行で収まる幅を確保して、押しても URL 欄の幅を変えない
+ * （まれな「コピーできませんでした」は 2 行に折り返す） */
+.copy-row button { flex-shrink: 0; width: 158px; min-height: 52px; padding: 0 12px; line-height: 1.2; white-space: normal; }
 /* QR の右にコピー・保存のボタンを縦に並べる */
 .top .qr {
   display: grid;
@@ -505,82 +507,91 @@ input.url-line {
 .top .qr-status:not(:empty) { margin-top: 10px; }
 .open-admin-row { display: flex; }
 
-/* 画面の見本のアニメーション（主催者 6 秒・参加者 8 秒のループ）。動きを減らす設定では最後の状態で止める */
+/* 画面の見本のアニメーション。主催者 手順 3 と参加者 手順 2・3 を共通の 12 秒ループで同期する。
+ * 0-12% 完成状態 → 12-13% リセット → 13-32% 参加者 手順 2: 入力・29% 送信・31% 送信しました
+ * → 34-53% 主催者 手順 3: 回答が 1 件ずつ到着（回答数 1→2→3）・59-61.5% 回答を公開
+ * → 63-64% 参加者 手順 3: 結果表示、○× は 67% 1 位 ○・71% 3 位 ×・75% 自分（2 位）○（主催者の判定ボタンも同時）
+ * → 83-100% 完成状態を保持。強調（番号の朱色・枠）は 参加者 手順 2: 13-33% / 主催者 手順 3: 34-62% / 参加者 手順 3: 63-82%。
+ * すべて同時に始まるよう、トップページでは読み込み時から表示しておく。動きを減らす設定では最後の状態で止める */
 @media (prefers-reduced-motion: no-preference) {
-  .mini-row1 { animation: mini-row1 6s ease-out infinite; }
-  .mini-row2 { animation: mini-row2 6s ease-out infinite; }
-  .mini-row3 { animation: mini-row3 6s ease-out infinite; }
-  .mini-c0 { animation: mini-c0 6s linear infinite; }
-  .mini-c1 { animation: mini-c1 6s linear infinite; }
-  .mini-c2 { animation: mini-c2 6s linear infinite; }
-  .mini-c3 { animation: mini-c3 6s linear infinite; }
-  .mini-pub { animation: mini-pub 6s linear infinite; }
-  .mini-mark1 { animation: mini-mark-maru1 6s linear infinite; }
-  .mini-mark2 { animation: mini-mark-maru2 6s linear infinite; }
-  .mini-mark3 { animation: mini-mark-batsu3 6s linear infinite; }
+  .mini-row1 { animation: mini-row1 12s ease-out infinite; }
+  .mini-row2 { animation: mini-row2 12s ease-out infinite; }
+  .mini-row3 { animation: mini-row3 12s ease-out infinite; }
+  .mini-c0 { animation: mini-c0 12s linear infinite; }
+  .mini-c1 { animation: mini-c1 12s linear infinite; }
+  .mini-c2 { animation: mini-c2 12s linear infinite; }
+  .mini-c3 { animation: mini-c3 12s linear infinite; }
+  .mini-pub { animation: mini-pub 12s linear infinite; }
+  .mini-mark1 { animation: mini-mark-maru1 12s linear infinite; }
+  .mini-mark2 { animation: mini-mark-maru2 12s linear infinite; }
+  .mini-mark3 { animation: mini-mark-batsu3 12s linear infinite; }
+  .mini-hn { animation: mini-hn 12s linear infinite; }
+  .mini-hp { animation: mini-hp 12s linear infinite; }
 
-  .mini-p2 { animation: mini-p2 8s linear infinite; }
-  .mini-p3 { animation: mini-p3 8s linear infinite; }
-  .mini-n2 { animation: mini-n2 8s linear infinite; }
-  .mini-n3 { animation: mini-n3 8s linear infinite; }
-  .mini-f { animation: mini-f 8s linear infinite; }
-  .mini-ftext { animation: mini-ftext 8s linear infinite; }
-  .mini-sendpress { animation: mini-sendpress 8s linear infinite; }
-  .mini-d { animation: mini-d 8s linear infinite; }
-  .mini-w { animation: mini-w 8s linear infinite; }
-  .mini-r { animation: mini-r 8s linear infinite; }
-  .mini-m1 { animation: mini-m1 8s linear infinite; }
-  .mini-m2 { animation: mini-m2 8s linear infinite; }
-  .mini-m3 { animation: mini-m3 8s linear infinite; }
+  .mini-p2 { animation: mini-p2 12s linear infinite; }
+  .mini-p3 { animation: mini-p3 12s linear infinite; }
+  .mini-n2 { animation: mini-n2 12s linear infinite; }
+  .mini-n3 { animation: mini-n3 12s linear infinite; }
+  .mini-f { animation: mini-f 12s linear infinite; }
+  .mini-ftext { animation: mini-ftext 12s linear infinite; }
+  .mini-sendpress { animation: mini-sendpress 12s linear infinite; }
+  .mini-d { animation: mini-d 12s linear infinite; }
+  .mini-w { animation: mini-w 12s linear infinite; }
+  .mini-r { animation: mini-r 12s linear infinite; }
+  .mini-m1 { animation: mini-m1 12s linear infinite; }
+  .mini-m2 { animation: mini-m2 12s linear infinite; }
+  .mini-m3 { animation: mini-m3 12s linear infinite; }
 }
 
-/* 主催者 手順 3: 回答が届いた順に 1 件ずつ並ぶ（回答数 0→3）→ 回答を公開 → ○× → 保持 → リセット */
-@keyframes mini-row1 { 0%, 6% { opacity: 0; transform: translateX(-16px); } 14%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; transform: none; } }
-@keyframes mini-row2 { 0%, 18% { opacity: 0; transform: translateX(-16px); } 26%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; transform: none; } }
-@keyframes mini-row3 { 0%, 30% { opacity: 0; transform: translateX(-16px); } 38%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; transform: none; } }
-@keyframes mini-c0 { 0%, 10% { opacity: 1; } 11%, 97% { opacity: 0; } 98%, 100% { opacity: 1; } }
-@keyframes mini-c1 { 0%, 10% { opacity: 0; } 11%, 22% { opacity: 1; } 23%, 100% { opacity: 0; } }
-@keyframes mini-c2 { 0%, 22% { opacity: 0; } 23%, 34% { opacity: 1; } 35%, 100% { opacity: 0; } }
-@keyframes mini-c3 { 0%, 34% { opacity: 0; } 35%, 97% { opacity: 1; } 98%, 100% { opacity: 0; } }
+/* 主催者 手順 3 */
+@keyframes mini-row1 { 0%, 12% { opacity: 1; transform: none; } 13%, 34% { opacity: 0; transform: translateX(-16px); } 36%, 100% { opacity: 1; transform: none; } }
+@keyframes mini-row2 { 0%, 12% { opacity: 1; transform: none; } 13%, 43% { opacity: 0; transform: translateX(-16px); } 45%, 100% { opacity: 1; transform: none; } }
+@keyframes mini-row3 { 0%, 12% { opacity: 1; transform: none; } 13%, 51% { opacity: 0; transform: translateX(-16px); } 53%, 100% { opacity: 1; transform: none; } }
+@keyframes mini-c0 { 0%, 12% { opacity: 0; } 13%, 35% { opacity: 1; } 36%, 100% { opacity: 0; } }
+@keyframes mini-c1 { 0%, 35% { opacity: 0; } 36%, 44% { opacity: 1; } 45%, 100% { opacity: 0; } }
+@keyframes mini-c2 { 0%, 44% { opacity: 0; } 45%, 52% { opacity: 1; } 53%, 100% { opacity: 0; } }
+@keyframes mini-c3 { 0%, 12% { opacity: 1; } 13%, 52% { opacity: 0; } 53%, 100% { opacity: 1; } }
 @keyframes mini-pub {
-  0%, 46% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
-  48%, 52% { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
-  54%, 100% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+  0%, 58% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+  59%, 61.5% { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+  62.5%, 100% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
 }
 @keyframes mini-mark-maru1 {
-  0%, 54% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
-  58%, 92% { border-color: var(--maru); background: var(--maru); color: var(--surface); }
-  98%, 100% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
-}
-@keyframes mini-mark-maru2 {
-  0%, 58% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
-  62%, 92% { border-color: var(--maru); background: var(--maru); color: var(--surface); }
-  98%, 100% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+  0%, 12% { border-color: var(--maru); background: var(--maru); color: var(--surface); }
+  13%, 66% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+  67%, 100% { border-color: var(--maru); background: var(--maru); color: var(--surface); }
 }
 @keyframes mini-mark-batsu3 {
-  0%, 62% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
-  66%, 92% { border-color: var(--batsu); background: var(--batsu); color: var(--surface); }
-  98%, 100% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+  0%, 12% { border-color: var(--batsu); background: var(--batsu); color: var(--surface); }
+  13%, 70% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+  71%, 100% { border-color: var(--batsu); background: var(--batsu); color: var(--surface); }
 }
+@keyframes mini-mark-maru2 {
+  0%, 12% { border-color: var(--maru); background: var(--maru); color: var(--surface); }
+  13%, 74% { border-color: var(--ink); background: var(--surface); color: var(--ink); }
+  75%, 100% { border-color: var(--maru); background: var(--maru); color: var(--surface); }
+}
+@keyframes mini-hn { 0%, 12% { color: var(--ink); } 13%, 33% { color: var(--muted); } 34%, 62% { color: var(--accent); } 63%, 82% { color: var(--muted); } 84%, 100% { color: var(--ink); } }
+@keyframes mini-hp { 0%, 12% { border-color: var(--ink); } 13%, 33% { border-color: var(--rule); } 34%, 62% { border-color: var(--ink); } 63%, 82% { border-color: var(--rule); } 84%, 100% { border-color: var(--ink); } }
 
-/* 参加者 手順 2・3（同期）: 結果 → 回答入力・送信 → 送信しました（公開まで）→ 結果公開 → ○×（自分の行が最後） */
-@keyframes mini-p2 { 0%, 65% { border-color: var(--ink); } 68%, 82% { border-color: var(--rule); } 86%, 100% { border-color: var(--ink); } }
-@keyframes mini-p3 { 0%, 15% { border-color: var(--ink); } 18%, 65% { border-color: var(--rule); } 68%, 100% { border-color: var(--ink); } }
-@keyframes mini-n2 { 0%, 15% { color: var(--ink); } 18%, 65% { color: var(--accent); } 68%, 82% { color: var(--muted); } 86%, 100% { color: var(--ink); } }
-@keyframes mini-n3 { 0%, 15% { color: var(--ink); } 18%, 65% { color: var(--muted); } 68%, 82% { color: var(--accent); } 86%, 100% { color: var(--ink); } }
-@keyframes mini-f { 0%, 15% { opacity: 0; } 18%, 50% { opacity: 1; } 53%, 100% { opacity: 0; } }
-@keyframes mini-ftext { 0%, 37% { opacity: 0; } 41%, 100% { opacity: 1; } }
+/* 参加者 手順 2・3 */
+@keyframes mini-f { 0%, 12% { opacity: 0; } 13%, 30% { opacity: 1; } 31%, 100% { opacity: 0; } }
+@keyframes mini-ftext { 0%, 16% { opacity: 0; } 20%, 100% { opacity: 1; } }
 @keyframes mini-sendpress {
-  0%, 44% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
-  45%, 48% { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
-  50%, 100% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+  0%, 27% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+  28%, 29.5% { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+  30%, 100% { transform: none; box-shadow: 2px 2px 0 var(--ink); }
 }
-@keyframes mini-d { 0%, 15% { opacity: 1; transform: none; } 18%, 50% { opacity: 0; transform: translateY(8px); } 53%, 100% { opacity: 1; transform: none; } }
-@keyframes mini-w { 0%, 50% { opacity: 0; } 53%, 65% { opacity: 1; } 68%, 100% { opacity: 0; } }
-@keyframes mini-r { 0%, 15% { opacity: 1; } 18%, 65% { opacity: 0; } 68%, 100% { opacity: 1; } }
-@keyframes mini-m1 { 0%, 15% { opacity: 1; } 18%, 72% { opacity: 0; } 75%, 100% { opacity: 1; } }
-@keyframes mini-m2 { 0%, 15% { opacity: 1; } 18%, 75% { opacity: 0; } 78%, 100% { opacity: 1; } }
-@keyframes mini-m3 { 0%, 15% { opacity: 1; } 18%, 78% { opacity: 0; } 81%, 100% { opacity: 1; } }
+@keyframes mini-d { 0%, 12% { opacity: 1; transform: none; } 13%, 30% { opacity: 0; transform: translateY(8px); } 32%, 100% { opacity: 1; transform: none; } }
+@keyframes mini-n2 { 0%, 12% { color: var(--ink); } 13%, 33% { color: var(--accent); } 34%, 82% { color: var(--muted); } 84%, 100% { color: var(--ink); } }
+@keyframes mini-p2 { 0%, 33% { border-color: var(--ink); } 34%, 82% { border-color: var(--rule); } 84%, 100% { border-color: var(--ink); } }
+@keyframes mini-w { 0%, 30% { opacity: 0; } 32%, 62% { opacity: 1; } 63%, 100% { opacity: 0; } }
+@keyframes mini-r { 0%, 12% { opacity: 1; } 13%, 62% { opacity: 0; } 64%, 100% { opacity: 1; } }
+@keyframes mini-m1 { 0%, 12% { opacity: 1; } 13%, 66% { opacity: 0; } 67%, 100% { opacity: 1; } }
+@keyframes mini-m2 { 0%, 12% { opacity: 1; } 13%, 70% { opacity: 0; } 71%, 100% { opacity: 1; } }
+@keyframes mini-m3 { 0%, 12% { opacity: 1; } 13%, 74% { opacity: 0; } 75%, 100% { opacity: 1; } }
+@keyframes mini-n3 { 0%, 12% { color: var(--ink); } 13%, 62% { color: var(--muted); } 63%, 82% { color: var(--accent); } 84%, 100% { color: var(--ink); } }
+@keyframes mini-p3 { 0%, 12% { border-color: var(--ink); } 13%, 62% { border-color: var(--rule); } 63%, 100% { border-color: var(--ink); } }
 
 /* ------------------------------------------------------------------
  * QR コード
