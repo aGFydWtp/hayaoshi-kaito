@@ -1,0 +1,311 @@
+import { exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { createRoom, TestClient } from "./helpers";
+
+// ルーティングの振る舞いを固定するテスト（特性テスト）。
+// ルーターの実装を差し替えても（例: Hono への移行）、ここに書いた URL・状態コード・ヘッダは変えない。
+
+const BASE = "http://example.com";
+const CSP = "default-src 'self'; connect-src 'self'";
+const JSON_TYPE = "application/json; charset=utf-8";
+
+function fetchWorker(path: string, init?: RequestInit): Promise<Response> {
+  return exports.default.fetch(`${BASE}${path}`, init);
+}
+
+/** Worker が付けるセキュリティヘッダ */
+function expectSecurityHeaders(res: Response): void {
+  expect(res.headers.get("Referrer-Policy")).toBe("no-referrer");
+  expect(res.headers.get("Content-Security-Policy")).toBe(CSP);
+}
+
+/** API の JSON 応答（no-store） */
+async function expectJson(res: Response, status: number, body?: unknown): Promise<unknown> {
+  expect(res.status).toBe(status);
+  expect(res.headers.get("Content-Type")).toBe(JSON_TYPE);
+  expect(res.headers.get("Cache-Control")).toBe("no-store");
+  expectSecurityHeaders(res);
+  const data = await res.json();
+  if (body !== undefined) expect(data).toEqual(body);
+  return data;
+}
+
+describe("POST /api/rooms", () => {
+  it("201 と JSON（roomId・adminToken の 2 項目だけ）を返す", async () => {
+    const data = (await expectJson(await fetchWorker("/api/rooms", { method: "POST" }), 201)) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(data).sort()).toEqual(["adminToken", "roomId"]);
+  });
+
+  it("作成のたびに別の roomId・adminToken になる", async () => {
+    const a = await createRoom();
+    const b = await createRoom();
+    expect(a.roomId).not.toBe(b.roomId);
+    expect(a.adminToken).not.toBe(b.adminToken);
+  });
+
+  it("Origin ヘッダは検査しない（別 Origin でも 201）", async () => {
+    // 現状の振る舞い: ルーム作成は Origin を見ない（WebSocket だけが Origin を検査する）
+    const res = await fetchWorker("/api/rooms", { method: "POST", headers: { Origin: "http://evil.example.net" } });
+    await expectJson(res, 201);
+  });
+
+  it.each(["GET", "PUT", "DELETE", "PATCH"])("%s は 405 method_not_allowed", async (method) => {
+    await expectJson(await fetchWorker("/api/rooms", { method }), 405, { error: "method_not_allowed" });
+  });
+
+  it("末尾スラッシュ付きは 404 not_found", async () => {
+    await expectJson(await fetchWorker("/api/rooms/", { method: "POST" }), 404, { error: "not_found" });
+  });
+});
+
+describe("/api/* のその他", () => {
+  it.each([
+    ["GET", "/api/unknown"],
+    ["POST", "/api/unknown"],
+    ["GET", "/api/rooms/abc"],
+    ["GET", "/api/rooms/abcdefghijkl/ws/extra"],
+  ])("%s %s は 404 not_found", async (method, path) => {
+    await expectJson(await fetchWorker(path, { method }), 404, { error: "not_found" });
+  });
+});
+
+describe("WebSocket /api/rooms/:id/ws", () => {
+  it.each(["POST", "PUT", "DELETE"])("%s は 405 method_not_allowed", async (method) => {
+    const { roomId } = await createRoom();
+    await expectJson(await fetchWorker(`/api/rooms/${roomId}/ws`, { method }), 405, { error: "method_not_allowed" });
+  });
+
+  it("Upgrade ヘッダがなければ 426（本文は Upgrade Required、セキュリティヘッダ付き）", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`);
+    expect(res.status).toBe(426);
+    expect(await res.text()).toBe("Upgrade Required");
+    expectSecurityHeaders(res);
+  });
+
+  it("Upgrade が websocket 以外なら 426", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, { headers: { Upgrade: "h2c" } });
+    expect(res.status).toBe(426);
+    await res.body?.cancel();
+  });
+
+  it("Upgrade の値は大文字小文字を区別しない", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, {
+      headers: { Upgrade: "WebSocket", Origin: "http://example.com" },
+    });
+    expect(res.status).toBe(101);
+    TestClient.fromResponse(res).close();
+  });
+
+  it("別ホストの Origin は 403（本文は Forbidden、セキュリティヘッダ付き）", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, {
+      headers: { Upgrade: "websocket", Origin: "http://sub.example.com" },
+    });
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("Forbidden");
+    expectSecurityHeaders(res);
+  });
+
+  it("ホストが同じならスキーム違いの Origin も通す（ホストだけを比べる）", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, {
+      headers: { Upgrade: "websocket", Origin: "https://example.com" },
+    });
+    expect(res.status).toBe(101);
+    TestClient.fromResponse(res).close();
+  });
+
+  it("ポート違いの Origin も 403", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, {
+      headers: { Upgrade: "websocket", Origin: "http://example.com:8080" },
+    });
+    expect(res.status).toBe(403);
+    await res.body?.cancel();
+  });
+
+  it("URL として読めない Origin は 403", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, {
+      headers: { Upgrade: "websocket", Origin: "null" },
+    });
+    expect(res.status).toBe(403);
+    await res.body?.cancel();
+  });
+
+  it("Origin が別でも、不正な roomId より先に 403 になる", async () => {
+    const res = await fetchWorker("/api/rooms/NOT-A-ROOM/ws", {
+      headers: { Upgrade: "websocket", Origin: "http://evil.example.net" },
+    });
+    expect(res.status).toBe(403);
+    await res.body?.cancel();
+  });
+
+  it("Origin ヘッダがなければ（ブラウザ以外）接続できる", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, { headers: { Upgrade: "websocket" } });
+    expect(res.status).toBe(101);
+    const c = TestClient.fromResponse(res);
+    c.send({ type: "hello", role: "participant", clientId: "c-no-origin" });
+    expect((await c.expect("state")).roomId).toBe(roomId);
+    c.close();
+  });
+
+  it("101 応答にはセキュリティヘッダを付けない（作り直さない）", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, {
+      headers: { Upgrade: "websocket", Origin: "http://example.com" },
+    });
+    expect(res.status).toBe(101);
+    expect(res.headers.get("Content-Security-Policy")).toBeNull();
+    expect(res.headers.get("Referrer-Policy")).toBeNull();
+    TestClient.fromResponse(res).close();
+  });
+
+  it("形式は正しいが存在しない roomId は 101 のあと 4404（理由 room_not_found）で閉じる", async () => {
+    const res = await fetchWorker("/api/rooms/zzzzzzzzzzzz/ws", { headers: { Upgrade: "websocket" } });
+    expect(res.status).toBe(101);
+    const closed = await TestClient.fromResponse(res).waitClose();
+    expect(closed).toEqual({ code: 4404, reason: "room_not_found" });
+  });
+
+  it.each(["short", "ABCDEFGHIJKL", "abcdefghijk1", "abcdefghijklm"])(
+    "形式が不正な roomId（%s）は 101 のあと 4404 で閉じる",
+    async (id) => {
+      const res = await fetchWorker(`/api/rooms/${id}/ws`, { headers: { Upgrade: "websocket" } });
+      expect(res.status).toBe(101);
+      expect((await TestClient.fromResponse(res).waitClose()).code).toBe(4404);
+    },
+  );
+});
+
+describe("画面 /r/:id と /r/:id/admin", () => {
+  it.each([
+    ["", "/participant.js", "早押し回答 - 参加者"],
+    ["/", "/participant.js", "早押し回答 - 参加者"],
+    ["/admin", "/admin.js", "早押し回答（主催者）"],
+    ["/admin/", "/admin.js", "早押し回答（主催者）"],
+  ])("/r/{roomId}%s は HTML を 200 で返す", async (suffix, script, text) => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/r/${roomId}${suffix}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
+    expectSecurityHeaders(res);
+    const html = await res.text();
+    expect(html).toContain(`<script type="module" src="${script}"></script>`);
+    expect(html).toContain(text);
+  });
+
+  it("ルームの有無は確かめない（形式が正しければ存在しない roomId でも 200）", async () => {
+    const res = await fetchWorker("/r/zzzzzzzzzzzz/admin");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("/admin.js");
+  });
+
+  it("クエリ文字列があっても配信する", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/r/${roomId}?utm=x`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("/participant.js");
+  });
+
+  it("HEAD は 200 で本文なし", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/r/${roomId}`, { method: "HEAD" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
+    expectSecurityHeaders(res);
+    expect(await res.text()).toBe("");
+  });
+
+  it.each(["POST", "PUT", "DELETE"])("%s は 404（本文 Not Found）", async (method) => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/r/${roomId}`, { method });
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("Not Found");
+    expectSecurityHeaders(res);
+  });
+
+  it.each([
+    "/r/",
+    "/r/short",
+    "/r/ABCDEFGHIJKL",
+    "/r/abcdefghijk1",
+    "/r/abcdefghijklm",
+    "/r/abcdefghijkl/other",
+    "/r/abcdefghijkl/admin/x",
+    "/r/abcdefghijkl//",
+  ])("%s は 404（本文 Not Found）", async (path) => {
+    const res = await fetchWorker(path);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("Not Found");
+    expectSecurityHeaders(res);
+  });
+});
+
+describe("静的アセット（Worker を経由した場合）", () => {
+  it("トップ画面は HTML を 200 で返し、セキュリティヘッダを付ける", async () => {
+    const res = await fetchWorker("/");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
+    expectSecurityHeaders(res);
+    const html = await res.text();
+    expect(html).toContain("主催者の使い方");
+    expect(html).toContain("参加者の使い方");
+  });
+
+  it("参加者画面・主催者画面のスクリプトと共通ファイルを配信する", async () => {
+    for (const path of ["/participant.js", "/admin.js", "/common.js", "/qr.js", "/vendor/qrcode-generator.js"]) {
+      const res = await fetchWorker(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Content-Type"), path).toMatch(/javascript/);
+      await res.body?.cancel();
+    }
+  });
+
+  it("style.css を配信する", async () => {
+    const res = await fetchWorker("/style.css");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/^text\/css/);
+    expectSecurityHeaders(res);
+    expect(await res.text()).toContain(".mini-row1");
+  });
+
+  it("フォント（ファイル名にハッシュあり）は 1 年 immutable でキャッシュさせる（public/_headers）", async () => {
+    const res = await fetchWorker("/fonts/biz-udpgothic/biz-udpgothic-0-400-normal.54596e0e.woff2");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("font/woff2");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    await res.body?.cancel();
+  });
+
+  it("HTML・CSS・ハッシュなしの JS は毎回再検証させる", async () => {
+    const { roomId } = await createRoom();
+    for (const path of ["/", "/style.css", "/participant.js", "/admin.js", "/common.js", `/r/${roomId}`, `/r/${roomId}/admin`]) {
+      const res = await fetchWorker(path);
+      expect(res.headers.get("Cache-Control"), path).toBe("public, max-age=0, must-revalidate");
+      expect(res.headers.get("ETag"), path).toBeTruthy();
+      await res.body?.cancel();
+    }
+  });
+
+  it("存在しないパスは 404", async () => {
+    const res = await fetchWorker("/no-such-file.txt");
+    expect(res.status).toBe(404);
+    expectSecurityHeaders(res);
+    await res.body?.cancel();
+  });
+
+  it("/api（末尾スラッシュなし）は API ではなく静的アセット扱い（404）", async () => {
+    const res = await fetchWorker("/api");
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Content-Type")).not.toBe(JSON_TYPE);
+    await res.body?.cancel();
+  });
+});
