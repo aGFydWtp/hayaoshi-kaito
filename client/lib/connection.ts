@@ -1,4 +1,5 @@
-// WebSocket 接続の管理（public/common.js の createConnection を TypeScript にしたもの。主催者画面は当面 common.js を使う）
+// WebSocket 接続の管理（参加者画面・主催者画面で共有する）
+import { HEARTBEAT_PING, HEARTBEAT_PONG } from "../../src/shared/constants";
 import type { ClientMessage, FatalCloseCode } from "../../src/shared/protocol";
 
 /** 自動再接続しない切断コードと表示メッセージ（FR-24） */
@@ -10,9 +11,6 @@ export const FATAL_CLOSE_MESSAGES: Record<FatalCloseCode, string> = {
   4410: "ルームが存在しないか期限切れです",
 };
 
-/** ハートビート（src/room.ts の setWebSocketAutoResponse と一致させる） */
-const HEARTBEAT_PING = "ping";
-const HEARTBEAT_PONG = "pong";
 /** 接続中に ping を送る間隔 */
 const PING_INTERVAL_MS = 25000;
 /** ping を送ってから何も届かなければ切れたとみなすまでの時間 */

@@ -1,5 +1,6 @@
 // biome-ignore-all lint/correctness/noVoidTypeReturn: void のメソッドで `return this.sendError(...)` として早期に抜ける書き方をそろえて使う
 import { DurableObject } from "cloudflare:workers";
+import { HEARTBEAT_PING, HEARTBEAT_PONG } from "./shared/constants";
 import type {
   AckMessage,
   AdminState,
@@ -71,9 +72,9 @@ const MAX_MESSAGE_BYTES = 4096;
 const RATE_PER_SEC = 5;
 const RATE_BURST = 10;
 const RATE_MAX_CONSECUTIVE_VIOLATIONS = 10;
-/** ハートビートの文字列（client/lib/connection.ts・public/common.js と一致させる） */
-export const HEARTBEAT_PING = "ping";
-export const HEARTBEAT_PONG = "pong";
+
+/** ハートビートの文字列（画面と共有する。src/shared/constants.ts） */
+export { HEARTBEAT_PING, HEARTBEAT_PONG };
 
 interface Bucket {
   tokens: number;
