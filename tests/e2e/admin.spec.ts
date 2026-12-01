@@ -354,7 +354,7 @@ test("問題切替はアクセシビリティツリーに combobox として出�
   await expect(combobox).toBeFocused();
 });
 
-test("切断中は問題の操作と設定を押せなくし、再接続したら戻す", async ({ page, request, baseURL }) => {
+test("切断中は問題の操作・判定・設定を押せなくし、再接続したら戻す", async ({ page, request, baseURL }) => {
   const room = await createRoom(request);
   const a = await participant(baseURL, room.roomId, "参加者A");
   await a.submit("伊能忠敬");
@@ -365,9 +365,15 @@ test("切断中は問題の操作と設定を押せなくし、再接続した�
   await expect(page.locator(".count")).toHaveText("回答数: 1");
   const publish = page.getByRole("button", { name: "回答を公開" });
   const resubmit = page.locator("#allow-resubmit");
+  const marks = page.locator("#app .mark-button");
+  const maruA = page.getByRole("button", { name: "○（正解） 参加者A" });
   await expect(publish).toBeEnabled();
   await expect(picker(page)).toBeEnabled();
   await expect(resubmit).toBeEnabled();
+  await expect(marks).toHaveCount(3);
+  for (const m of await marks.all()) await expect(m).toBeEnabled();
+  // 判定ボタンにフォーカスしたまま切れる
+  await maruA.focus();
 
   proxy.drop();
   await expect(page.locator("#status")).toHaveText(RECONNECTING);
@@ -375,6 +381,7 @@ test("切断中は問題の操作と設定を押せなくし、再接続した�
   await expect(page.getByRole("button", { name: "次の問題" })).toBeDisabled();
   await expect(picker(page)).toBeDisabled();
   await expect(resubmit).toBeDisabled();
+  for (const m of await marks.all()) await expect(m).toBeDisabled();
   // 一覧は切断前のまま見える
   await expect(adminNames(page)).toHaveText(["参加者A"]);
 
@@ -384,6 +391,12 @@ test("切断中は問題の操作と設定を押せなくし、再接続した�
   await expect(publish).toBeEnabled();
   await expect(picker(page)).toBeEnabled();
   await expect(resubmit).toBeEnabled();
+  for (const m of await marks.all()) await expect(m).toBeEnabled();
+  // 切断で外れたフォーカスは、押せるようになった同じ判定ボタンに戻す
+  await expect(maruA).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(maruA).toHaveAttribute("aria-pressed", "true");
+  await expect(maruA).toBeFocused();
 });
 
 test("送り直しの設定はサーバーの値を表示し、変えると参加者に届く", async ({ page, request, baseURL }) => {

@@ -1189,7 +1189,7 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   .settings:popover-open .qr { justify-content: start; }
 }
 
-/* CSS アンカー配置が使えるときは設定ボタンに追従させる（使えないときは admin.js が位置を決める） */
+/* CSS アンカー配置が使えるときは設定ボタンに追従させる（使えないときは client/admin/useSettingsDialog.ts が位置を決める） */
 @supports (anchor-name: --settings) {
   .settings-button { anchor-name: --settings; }
   @media (min-width: 960px) {

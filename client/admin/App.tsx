@@ -27,7 +27,8 @@ export function App({ roomId, adminToken }: Props) {
   const refocus = useRef<string | null>(null);
   const session = useRef<AdminSession | null>(null);
   session.current ??= new AdminSession(() => {
-    refocus.current = focusedMarkSelector();
+    // 覚えている判定ボタン（切断で押せなくなったもの）は、別の判定ボタンにフォーカスしていなければ残す
+    refocus.current = focusedMarkSelector() ?? refocus.current;
     rerender((n) => n + 1);
   });
   const s = session.current;

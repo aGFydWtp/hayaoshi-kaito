@@ -9,7 +9,18 @@ const MARK_BUTTONS = {
   wrong: { label: "×（不正解）", Icon: BatsuSmallIcon },
 } as const;
 
-function MarkButton({ row, mark, session }: { row: AdminAnswerRow; mark: Mark; session: AdminSession }) {
+/** 判定ボタン。切断中・再接続中は押せない（ほかの問題の操作と同じ） */
+function MarkButton({
+  row,
+  mark,
+  session,
+  disabled,
+}: {
+  row: AdminAnswerRow;
+  mark: Mark;
+  session: AdminSession;
+  disabled: boolean;
+}) {
   const onClick = () => session.setMark(row.seq, mark);
   if (mark === null) {
     return (
@@ -20,6 +31,7 @@ function MarkButton({ row, mark, session }: { row: AdminAnswerRow; mark: Mark; s
         aria-pressed={row.mark === null}
         data-seq={String(row.seq)}
         data-mark="clear"
+        disabled={disabled}
         onClick={onClick}
       >
         クリア
@@ -35,6 +47,7 @@ function MarkButton({ row, mark, session }: { row: AdminAnswerRow; mark: Mark; s
       aria-pressed={row.mark === mark}
       data-seq={String(row.seq)}
       data-mark={mark}
+      disabled={disabled}
       onClick={onClick}
     >
       <Icon />
@@ -63,7 +76,10 @@ export function Board({
 }: {
   state: AdminState;
   session: AdminSession;
-  /** 描き直す前にフォーカスしていた判定ボタン。描き直したあとで同じボタンに戻す */
+  /**
+   * 描き直す前にフォーカスしていた判定ボタン。描き直したあとで同じボタンに戻す。
+   * 切断でボタンが押せなくなってフォーカスが外れたときは覚えておき、押せるようになったら戻す
+   */
   refocus: { current: string | null };
 }) {
   const connected = session.connected;
@@ -73,10 +89,19 @@ export function Board({
 
   useLayoutEffect(() => {
     const selector = refocus.current;
-    refocus.current = null;
     if (!selector) return;
-    const el = document.querySelector<HTMLElement>(selector);
-    if (el && document.activeElement !== el) el.focus();
+    const active = document.activeElement;
+    const el = document.querySelector<HTMLButtonElement>(selector);
+    // フォーカスがほかの要素に移っていれば（利用者が動かした）戻さない。ボタンがなくなっていれば諦める
+    const lost = !active || active === document.body;
+    if (!el || (!lost && active !== el)) {
+      refocus.current = null;
+      return;
+    }
+    // 押せない間（切断中）はフォーカスできないので、押せるようになるまで覚えておく
+    if (el.disabled) return;
+    if (active !== el) el.focus();
+    refocus.current = null;
   });
 
   return (
@@ -136,9 +161,9 @@ export function Board({
           rowKey={(r) => r.seq}
           actions={(row) => (
             <div class="mark-actions">
-              <MarkButton row={row} mark="correct" session={session} />
-              <MarkButton row={row} mark="wrong" session={session} />
-              <MarkButton row={row} mark={null} session={session} />
+              <MarkButton row={row} mark="correct" session={session} disabled={!connected} />
+              <MarkButton row={row} mark="wrong" session={session} disabled={!connected} />
+              <MarkButton row={row} mark={null} session={session} disabled={!connected} />
             </div>
           )}
         />
