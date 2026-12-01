@@ -13,7 +13,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#F4F1EA">
 </head>
-<body>
+<!-- data-view は画面の種類（CSS のレイアウトの切り替えに使う）。読み込み時は接続中 -->
+<body data-view="connecting">
   <!-- 中身は client/participant/App.tsx。接続中の画面をビルド時に HTML として書き出し、ブラウザで引き継いで動かす -->
   <div id="root"></div>
   <script type="module" src="/client/participant/main.tsx"></script>
