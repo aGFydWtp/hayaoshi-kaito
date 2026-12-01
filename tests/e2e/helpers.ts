@@ -69,8 +69,15 @@ export function expectNoPageErrors(page: Page): void {
 }
 
 /** 参加者として名前を登録し、回答欄が出るまで待つ */
-export async function join(page: Page, roomId: string, name: string): Promise<void> {
+export async function join(
+  page: Page,
+  roomId: string,
+  name: string,
+  /** 時計を止めているテストで、読み込みのあとに時間を進める（画面の初期化のタイマーを動かす） */
+  afterLoad?: () => Promise<void>,
+): Promise<void> {
   await page.goto(participantPath(roomId));
+  await afterLoad?.();
   const input = page.getByLabel("名前", { exact: true });
   await input.fill(name);
   await page.getByRole("button", { name: "参加", exact: true }).click();
