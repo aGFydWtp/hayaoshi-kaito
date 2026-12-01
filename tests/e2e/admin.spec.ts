@@ -302,16 +302,56 @@ test("問題切替の応答を待つ間に別の state が届いても、選ん�
   await expect(page.locator(".round-picker-label")).toHaveText("第1問");
 });
 
-test("問題切替はキーボードで操作でき、フォーカスの枠を出す", async ({ page, request }) => {
-  await openAdmin(page, request);
+test("問題切替はアクセシビリティツリーに combobox として出て、キーボードで操作でき、フォーカスの枠を出す", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { roomId, adminToken } = await openAdmin(page, request);
+  const host = await HostClient.connect(baseURL ?? "", roomId, adminToken);
+  clients.push(host);
+  await host.publish();
+  host.send({ type: "next_question", fromRound: 1 });
+  await expect(page.locator(".round-picker-label")).toHaveText("第2問");
+
+  // 見た目の箱に重ねた透明なネイティブの select。名前付きの combobox として読み上げ・操作の対象になる
+  const combobox = page.getByRole("combobox", { name: "表示する問題" });
+  await expect(combobox).toBeVisible();
+  await expect(combobox).toBeEnabled();
+  const hidden = await combobox.evaluate((el) => {
+    const chain: Element[] = [];
+    for (let e: Element | null = el; e; e = e.parentElement) chain.push(e);
+    return chain.some(
+      (e) =>
+        e.getAttribute("aria-hidden") === "true" ||
+        getComputedStyle(e).display === "none" ||
+        getComputedStyle(e).visibility === "hidden",
+    );
+  });
+  expect(hidden).toBe(false);
+  const snapshot = await page.locator(".board-bar").ariaSnapshot();
+  expect(snapshot).toContain('combobox "表示する問題"');
+
+  // Tab でたどり着き、フォーカスの枠を出す
   await page.locator("h1").click();
   for (let i = 0; i < 10; i++) {
     await page.keyboard.press("Tab");
-    if (await picker(page).evaluate((el) => el === document.activeElement)) break;
+    if (await combobox.evaluate((el) => el === document.activeElement)) break;
   }
-  await expect(picker(page)).toBeFocused();
+  await expect(combobox).toBeFocused();
   const outline = await page.locator(".round-picker").evaluate((el) => getComputedStyle(el).outlineStyle);
   expect(outline).toBe("solid");
+
+  // 矢印キーで問題を切り替える。macOS の PC 表示では矢印キーでブラウザの一覧が開き（テストからは操作できない）、
+  // 値は変わらないので、その場合は一覧を閉じてから選択で確かめる（どちらもネイティブの select の振る舞い）
+  await page.keyboard.press("ArrowUp");
+  if ((await combobox.inputValue()) !== "1") {
+    await page.keyboard.press("Escape");
+    await combobox.selectOption("1");
+  }
+  await expect(combobox).toHaveValue("1");
+  await expect(page.locator(".round-picker-label")).toHaveText("第1問");
+  await expect(combobox).toBeFocused();
 });
 
 test("切断中は問題の操作と設定を押せなくし、再接続したら戻す", async ({ page, request, baseURL }) => {
