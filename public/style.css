@@ -489,9 +489,7 @@ input.url-line {
   font-family: var(--font-num);
   font-weight: 500;
 }
-/* 「コピーしました」が 1 行で収まる幅を確保して、押しても URL 欄の幅を変えない
- * （まれな「コピーできませんでした」は 2 行に折り返す） */
-.copy-row button { flex-shrink: 0; width: 158px; min-height: 52px; padding: 0 12px; line-height: 1.2; white-space: normal; }
+.copy-row button { flex-shrink: 0; min-height: 52px; }
 /* QR の右にコピー・保存のボタンを縦に並べる */
 .top .qr {
   display: grid;
@@ -875,6 +873,9 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
 #qr-section { gap: 12px; }
 .settings-section h3 { font-size: 18px; }
 .copy-url { align-self: stretch; min-height: 48px; margin-top: 2px; }
+/* コピーの結果（「コピーしました」など）。1 行分の高さを常に確保し、表示しても下が動かない */
+.copy-status { min-height: 1.4em; line-height: 1.4; color: var(--muted); }
+.copy-status.is-error { color: var(--accent); font-weight: 700; }
 .hint-text { color: var(--muted); line-height: 1.5; }
 
 .settings .qr {

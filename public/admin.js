@@ -319,8 +319,8 @@ allowResubmitSelect.addEventListener("change", () => {
   if (!sent && state) allowResubmitSelect.value = state.allowResubmit ? "1" : "0";
 });
 
-document.getElementById("copy-participant").addEventListener("click", (ev) => {
-  copyText(participantUrlInput.value, ev.currentTarget);
+document.getElementById("copy-participant").addEventListener("click", () => {
+  copyText(participantUrlInput.value, document.getElementById("copy-participant-status"));
 });
 
 if (!roomId) {

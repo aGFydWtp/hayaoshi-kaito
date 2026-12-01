@@ -44,9 +44,9 @@ createButton.addEventListener("click", async () => {
   }
 });
 
-document.getElementById("copy-participant").addEventListener("click", (ev) => {
-  copyText(participantInput.value, ev.currentTarget);
+document.getElementById("copy-participant").addEventListener("click", () => {
+  copyText(participantInput.value, document.getElementById("copy-participant-status"));
 });
-document.getElementById("copy-admin").addEventListener("click", (ev) => {
-  copyText(adminInput.value, ev.currentTarget);
+document.getElementById("copy-admin").addEventListener("click", () => {
+  copyText(adminInput.value, document.getElementById("copy-admin-status"));
 });

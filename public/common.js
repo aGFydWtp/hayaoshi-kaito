@@ -18,26 +18,33 @@ export function replaceChildren(parent, ...children) {
   parent.replaceChildren(...children.filter(Boolean));
 }
 
-/** コピー結果を表示中のボタン → { 元の子要素, 戻すタイマー } */
-const copyFeedback = new WeakMap();
+/** コピー結果を表示中の行 → 消すタイマー */
+const copyStatusTimers = new WeakMap();
+const COPY_STATUS_MS = 3000;
 
-/** クリップボードにコピーし、ボタンの表示で結果を知らせる */
-export async function copyText(text, button) {
-  // 表示中に再度押されたら、元の表示（アイコン付きでも）を保ったままタイマーだけ延ばす
-  let feedback = copyFeedback.get(button);
-  if (feedback) clearTimeout(feedback.timer);
-  else feedback = { original: [...button.childNodes], timer: 0 };
-  copyFeedback.set(button, feedback);
+/**
+ * クリップボードにコピーし、結果をボタンの下の行（role="status"）で知らせる。
+ * ボタンの表示は変えない（幅が変わって URL 欄が動かないように）。行の高さは CSS で確保している
+ */
+export async function copyText(text, statusEl) {
+  clearTimeout(copyStatusTimers.get(statusEl));
+  // 続けて押したときも読み上げ直されるよう、いったん空にする
+  statusEl.textContent = "";
+  let ok = true;
   try {
     await navigator.clipboard.writeText(text);
-    button.textContent = "コピーしました";
   } catch {
-    button.textContent = "コピーできませんでした";
+    ok = false;
   }
-  feedback.timer = setTimeout(() => {
-    button.replaceChildren(...feedback.original);
-    copyFeedback.delete(button);
-  }, 1500);
+  statusEl.textContent = ok ? "コピーしました" : "コピーできませんでした";
+  statusEl.classList.toggle("is-error", !ok);
+  copyStatusTimers.set(
+    statusEl,
+    setTimeout(() => {
+      statusEl.textContent = "";
+      statusEl.classList.remove("is-error");
+    }, COPY_STATUS_MS),
+  );
 }
 
 /** 自動再接続しない切断コードと表示メッセージ（FR-24） */
