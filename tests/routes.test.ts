@@ -73,6 +73,15 @@ describe("/api/* のその他", () => {
 });
 
 describe("WebSocket /api/rooms/:id/ws", () => {
+  it("HEAD は 405（本文なし）", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${roomId}/ws`, { method: "HEAD" });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("Content-Type")).toBe(JSON_TYPE);
+    expectSecurityHeaders(res);
+    expect(await res.text()).toBe("");
+  });
+
   it.each(["POST", "PUT", "DELETE"])("%s は 405 method_not_allowed", async (method) => {
     const { roomId } = await createRoom();
     await expectJson(await fetchWorker(`/api/rooms/${roomId}/ws`, { method }), 405, { error: "method_not_allowed" });
@@ -308,6 +317,12 @@ describe("静的アセット（Worker を経由した場合）", () => {
     expect(res.status).toBe(404);
     expectSecurityHeaders(res);
     await res.body?.cancel();
+  });
+
+  it("/r（末尾スラッシュなし）は画面ではなく静的アセット扱い（404、本文は Not Found ではない）", async () => {
+    const res = await fetchWorker("/r");
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toBe("Not Found");
   });
 
   it("/api（末尾スラッシュなし）は API ではなく静的アセット扱い（404）", async () => {
