@@ -94,13 +94,12 @@ p { margin: 0; }
   border-bottom: 2px solid var(--ink);
 }
 .brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+/* ロゴマーク（public/logo-mark.svg。16 単位の枠に 1 単位の余白があるので、旧来の四角より一回り大きい枠にする） */
 .brand-mark {
   display: block;
   flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-  background: var(--accent);
-  border: 2px solid var(--ink);
+  width: 16px;
+  height: 16px;
 }
 .site-header h1 { font-size: 18px; letter-spacing: 0.04em; white-space: nowrap; }
 
@@ -116,7 +115,7 @@ body[data-view="name"] .site-header {
 .hero .brand,
 body[data-view="name"] .brand { flex-direction: column; align-items: flex-start; gap: 12px; }
 .hero .brand-mark,
-body[data-view="name"] .brand-mark { width: 22px; height: 22px; }
+body[data-view="name"] .brand-mark { width: 24px; height: 24px; }
 .hero h1 { font-size: 36px; line-height: 1.1; letter-spacing: 0.02em; }
 body[data-view="name"] .site-header { padding-top: 56px; padding-bottom: 20px; }
 body[data-view="name"] .site-header h1 { font-size: 40px; line-height: 1.1; letter-spacing: 0.02em; }
@@ -610,7 +609,7 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
 
   body:not(.admin) .site-header { min-height: 76px; padding-inline: var(--gx-head); gap: 12px 24px; }
   body:not(.admin) .brand { gap: 10px; }
-  body:not(.admin) .brand-mark { width: 18px; height: 18px; }
+  body:not(.admin) .brand-mark { width: 20px; height: 20px; }
   body:not(.admin) .site-header h1 { font-size: 22px; }
   body:not(.admin) .me { gap: 14px; }
   body:not(.admin) #me-name { font-size: 20px; }
@@ -631,7 +630,7 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
     gap: 20px;
   }
   body[data-view="name"] .brand { gap: 20px; }
-  body[data-view="name"] .brand-mark { width: 32px; height: 32px; }
+  body[data-view="name"] .brand-mark { width: 36px; height: 36px; }
   body[data-view="name"] .site-header h1 { font-size: 64px; line-height: 1.05; }
   body[data-view="name"]:not(.admin):not(.top) main { max-width: 760px; padding-top: 0; }
   body:not(.admin) .entry-form {
@@ -727,7 +726,7 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
     padding: 48px 0 24px;
   }
   body:not(.admin) .hero .brand { gap: 16px; }
-  body:not(.admin) .hero .brand-mark { width: 28px; height: 28px; }
+  body:not(.admin) .hero .brand-mark { width: 32px; height: 32px; }
   body:not(.admin) .hero h1 { font-size: 52px; line-height: 1.05; }
   body:not(.admin) .hero .lead { max-width: 34em; }
   body.top main { max-width: 1280px; padding: 0 48px 64px; }
@@ -759,7 +758,7 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   body.admin { --wrap: 1280px; --gx-head: max(40px, calc((100% - var(--wrap)) / 2)); }
   body.admin .site-header { min-height: 70px; padding-inline: var(--gx-head); }
   body.admin .brand { gap: 10px; }
-  body.admin .brand-mark { width: 18px; height: 18px; }
+  body.admin .brand-mark { width: 20px; height: 20px; }
   body.admin .site-header h1 { font-size: 22px; }
   body.admin .status { padding-inline: var(--gx-head); }
   .icon-button.settings-button { width: 48px; height: 48px; }
