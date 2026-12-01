@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { env } from "cloudflare:workers";
 import { createRoom, type ServerMessage, TestClient } from "./helpers";
 
 type AdminAnswer = { seq: number; rank: number; pid: number; name: string; answer: string; mark: string | null };
@@ -419,6 +420,26 @@ describe("接続", () => {
     c.send({ type: "hello", role: "participant", clientId: "c-ping-first" });
     await c.expect("state");
     expect(c.closeInfo).toBeNull();
+  });
+
+  it("クライアントが閉じると、サーバーも同じコードで閉じ返す（1006 にならない）", async () => {
+    const { roomId } = await createRoom();
+    const stub = env.ROOM.getByName(roomId);
+    const res = await stub.fetch(`http://example.com/api/rooms/${roomId}/ws`, {
+      headers: { Upgrade: "websocket" },
+    });
+    const ws = res.webSocket!;
+    ws.accept();
+    const closed = new Promise<CloseEvent>((resolve) => ws.addEventListener("close", resolve));
+    const firstMessage = new Promise((resolve) => ws.addEventListener("message", resolve, { once: true }));
+    ws.send(JSON.stringify({ type: "hello", role: "participant", clientId: "c-close" }));
+    await firstMessage;
+    ws.close(1000, "bye");
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000));
+    const ev = await Promise.race([closed, timeout]);
+    expect(ev).not.toBeNull();
+    expect(ev!.code).toBe(1000);
+    expect(ev!.wasClean).toBe(true);
   });
 
   it("4 KB を超えるメッセージは bad_request", async () => {

@@ -286,9 +286,15 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  async webSocketClose(ws: WebSocket): Promise<void> {
-    // compatibility_date >= 2026-04-07（web_socket_auto_reply_to_close）では close の応答はランタイムが自動で返す
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
     this.buckets.delete(ws);
+    // 休止可能な WebSocket では close への自動応答が返らないため、ここで閉じ返す
+    try {
+      if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code, reason);
+      else ws.close();
+    } catch {
+      // すでに閉じている
+    }
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
