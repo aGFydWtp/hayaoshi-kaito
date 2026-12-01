@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { CloseCode, sha256Hex } from "./room";
+import type { ApiErrorResponse, CreateRoomResponse } from "./shared/protocol";
 import { ROOM_ID_PATTERN } from "./validation";
 
 export { Room } from "./room";
@@ -60,9 +61,9 @@ async function createRoom(env: Env): Promise<Response> {
     const adminToken = generateAdminToken();
     const hash = await sha256Hex(adminToken);
     const created = await env.ROOM.getByName(roomId).init(roomId, hash);
-    if (created) return json({ roomId, adminToken }, 201);
+    if (created) return json({ roomId, adminToken } satisfies CreateRoomResponse, 201);
   }
-  return json({ error: "room_creation_failed" }, 500);
+  return json({ error: "room_creation_failed" } satisfies ApiErrorResponse, 500);
 }
 
 function handleWebSocket(request: Request, env: Env, roomId: string): Promise<Response> | Response {
@@ -92,7 +93,7 @@ function serveAsset(request: Request, env: Env, path: string): Promise<Response>
   return env.ASSETS.fetch(new Request(url, { method: "GET", headers: request.headers }));
 }
 
-const methodNotAllowed = () => json({ error: "method_not_allowed" }, 405);
+const methodNotAllowed = () => json({ error: "method_not_allowed" } satisfies ApiErrorResponse, 405);
 const notFoundPage = () => new Response("Not Found", { status: 404 });
 
 /** 画面の roomId（12 文字の小文字 base32） */
@@ -123,7 +124,7 @@ app.get("/api/rooms/:roomId/ws", (c) =>
 app.all("/api/rooms/:roomId/ws", methodNotAllowed);
 
 // その他の /api/ 以下（/api そのものは静的アセットへ）
-app.all("/api/:rest{.*}", () => json({ error: "not_found" }, 404));
+app.all("/api/:rest{.*}", () => json({ error: "not_found" } satisfies ApiErrorResponse, 404));
 
 // 画面: /r/{roomId} → 参加者画面、/r/{roomId}/admin → 主催者画面（末尾スラッシュ可、GET・HEAD のみ）
 for (const path of [`/r/${ROOM_PAGE_ID}`, `/r/${ROOM_PAGE_ID}/`]) {
