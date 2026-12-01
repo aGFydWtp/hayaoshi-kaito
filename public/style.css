@@ -661,9 +661,6 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   body:not(.admin) .answer-form label { font-size: 20px; }
   body:not(.admin) .input-answer { height: 96px; padding: 0 20px; font-size: 40px; }
   body:not(.admin) .answer-form button[type="submit"] {
-    align-self: flex-end;
-    width: 100%;
-    max-width: 280px;
     min-height: 64px;
     margin-top: 12px;
     font-size: 22px;
@@ -673,14 +670,7 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   body[data-view="answer"] .section .block.secondary { flex: 0 1 280px; }
 
   body:not(.admin) .section { gap: 20px; padding-top: 0; }
-  body[data-view="submitted"] .section {
-    display: grid;
-    grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
-    align-items: center;
-    gap: 20px;
-  }
-  body[data-view="submitted"] .section > .done,
-  body[data-view="submitted"] .section > .answer-card { grid-column: 1 / -1; }
+  body[data-view="submitted"] .section { gap: 12px; }
   body:not(.admin) .done { gap: 12px; font-size: 30px; }
   body:not(.admin) .done-icon { width: 36px; height: 36px; }
   body:not(.admin) .sending { font-size: 30px; }
@@ -691,10 +681,9 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
 
   /* 公開後の一覧: 表の形 */
   body[data-view="results"]:not(.admin):not(.top) main { padding-top: 40px; }
-  body:not(.admin) .round-head.compact { flex-wrap: wrap; margin: 0; padding: 0 0 20px; }
+  body:not(.admin) .round-head.compact { margin: 0; padding: 0 0 20px; }
   body:not(.admin) .round-head.compact .round-title { gap: 6px; font-size: 26px; }
   body:not(.admin) .round-head.compact .round-title .num { font-size: 104px; }
-  body:not(.admin) .badge { min-height: 40px; padding: 0 14px; }
 
   body:not(.admin) .desk-only { display: revert; }
   body:not(.admin) .mob-only { display: none; }

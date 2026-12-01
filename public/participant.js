@@ -195,11 +195,10 @@ function updateNotice() {
   n.hidden = !notice;
 }
 
-/** 「第N問」の見出し。compact は公開後の一覧用（右にバッジを置く） */
-function roundTitle({ compact = false, badge = null } = {}) {
+/** 「第N問」の見出し。compact は公開後の一覧用 */
+function roundTitle({ compact = false } = {}) {
   return el("div", { className: compact ? "round-head compact" : "round-head" }, [
     el("h2", { className: "round-title" }, roundLabel(state.question.round)),
-    badge,
   ]);
 }
 
@@ -310,7 +309,7 @@ function renderSubmitted() {
 
 function renderResults() {
   return [
-    roundTitle({ compact: true, badge: el("p", { className: "badge published", text: "公開済み" }) }),
+    roundTitle({ compact: true }),
     el("div", { className: "list-head" }, [
       el("h3", { text: "全回答" }),
       el("span", { className: "col desk-only", text: "順位", attrs: { "aria-hidden": "true" } }),

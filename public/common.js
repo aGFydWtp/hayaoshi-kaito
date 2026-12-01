@@ -207,11 +207,11 @@ export function answersList(rows, { highlight, actions, className } = {}) {
     const rankClass = ["rank", Number(r.rank) <= 3 ? "top" : "", rank.length >= 3 ? "wide" : ""]
       .filter(Boolean)
       .join(" ");
-    // 自分の行は色だけでなく「（あなた）」と aria-current でも示す
+    // 自分の行は色で示し、読み上げ向けに「（あなた）」（非表示）と aria-current も付ける
     const li = el("li", { className: mine ? "mine" : "", attrs: mine ? { "aria-current": "true" } : {} }, [
       el("span", { className: rankClass, text: rank }, [el("span", { className: "visually-hidden", text: "位" })]),
       el("div", { className: "who" }, [
-        el("div", { className: "name", text: mine ? `${r.name}（あなた）` : r.name }),
+        el("div", { className: "name", text: r.name }, mine ? [el("span", { className: "visually-hidden", text: "（あなた）" })] : []),
         el("div", { className: "answer", text: r.answer }),
       ]),
       actions ? actions(r) : markCell(r.mark),
