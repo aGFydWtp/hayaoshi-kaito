@@ -30,6 +30,7 @@
   --maru: #1f4fa8;
   --batsu: #c8341e;
   --disabled-bg: #ece8df;
+  /* BIZ UDPGothic は自前で配信する（@font-face は public/fonts/biz-udpgothic/biz-udpgothic.css。各 HTML で読み込む） */
   --font-ja: "BIZ UDPGothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
   --font-num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
   /* コンテンツ幅。狭い画面では 16px の余白、広い画面では中央寄せ */
