@@ -1,4 +1,4 @@
-import { answersList, copyText, createConnection, el, icons, replaceChildren, roomIdFromPath, roundLabel } from "/common.js";
+import { answersList, copyText, createConnection, el, icons, replaceChildren, roomIdFromPath } from "/common.js";
 import { qrBlock } from "/qr.js";
 
 const app = document.getElementById("app");
@@ -115,60 +115,47 @@ function send(data) {
   return conn ? conn.send(data) : false;
 }
 
-const STATUS_LABEL = { open: "受付中", published: "公開済み" };
-
-/** 作り直す前にフォーカスしていた判定ボタン・問題ボタンを、作り直した後の同じボタンで探すためのセレクタ */
+/** 作り直す前にフォーカスしていた判定ボタンを、作り直した後の同じボタンで探すためのセレクタ */
 function focusedButtonSelector() {
   const a = document.activeElement;
   if (!(a instanceof HTMLElement)) return null;
-  if (a.dataset.round) return `#app [data-round="${CSS.escape(a.dataset.round)}"]`;
   if (a.dataset.seq && a.dataset.mark) {
     return `#app [data-seq="${CSS.escape(a.dataset.seq)}"][data-mark="${CSS.escape(a.dataset.mark)}"]`;
   }
   return null;
 }
 
-function render() {
-  const refocus = focusedButtonSelector();
-  if (fatal) {
-    replaceChildren(app, el("p", { className: "error section", text: fatal }));
-    return;
-  }
-  if (!state) {
-    replaceChildren(app, el("p", { className: "section", text: "接続中…" }));
-    return;
-  }
+/**
+ * 問題切替・回答数・公開 / 次の問題のバー。state が届くたびに作り直すと、
+ * 開いている問題切替のセレクトが閉じてフォーカスも失われるため、一度だけ作って中身を更新する
+ */
+let board = null;
 
-  allowResubmitSelect.value = state.allowResubmit ? "1" : "0";
-  allowResubmitSelect.disabled = !connected;
+function buildBoard() {
+  const roundNum = el("span", { className: "num" });
+  const roundSelect = el("select", { className: "round-select", attrs: { "aria-label": "表示する問題" } });
+  roundSelect.addEventListener("change", () => {
+    const round = Number(roundSelect.value);
+    // 送れなかったときは表示中の問題に戻す（state 受信で確定する）
+    if (!send({ type: "get_round", round }) && state) roundSelect.value = String(state.viewRound);
+  });
+  // 見た目は「第N問 ▾」の箱。透明なネイティブのセレクトを全面に重ねて操作を受ける
+  const picker = el("div", { className: "round-picker" }, [
+    el("span", { className: "round-picker-label", attrs: { "aria-hidden": "true" } }, ["第", roundNum, "問"]),
+    el("span", { className: "round-picker-chevron", attrs: { "aria-hidden": "true" } }, [icons.chevron()]),
+    roundSelect,
+  ]);
+  const countNum = el("span", { className: "num" });
 
-  const current = state.rounds.find((r) => r.round === state.currentRound);
-  const viewing = state.rounds.find((r) => r.round === state.viewRound);
-
-  // 問題切替
-  const roundList = el("nav", { className: "round-list", attrs: { "aria-label": "問題切替" } });
-  for (const r of state.rounds) {
-    roundList.append(
-      el("button", {
-        className: r.round === state.viewRound ? "round selected" : "round",
-        attrs: { type: "button", "aria-pressed": String(r.round === state.viewRound), "data-round": String(r.round) },
-        onClick: () => send({ type: "get_round", round: r.round }),
-      }, roundLabel(r.round)),
-    );
-  }
-
-  // 公開 / 次の問題（現在の問題に対する操作）
   const publishButton = el("button", {
     className: "primary",
+    text: "回答を公開",
     attrs: { type: "button" },
     onClick: () => {
-      const ok = confirm(
-        `第${state.currentRound}問の全回答を参加者に公開し、受付を終了します。よろしいですか？`,
-      );
+      const ok = confirm(`第${state.currentRound}問の回答を参加者に公開し、受付を終了します。よろしいですか？`);
       if (ok) send({ type: "publish", round: state.currentRound });
     },
-  }, roundLabel(state.currentRound, "問を公開"));
-  publishButton.disabled = current?.status !== "open";
+  });
   // 押せる方だけが主ボタンの見た目になる（無効時は灰色）
   const nextButton = el("button", {
     className: "primary",
@@ -176,54 +163,84 @@ function render() {
     attrs: { type: "button" },
     onClick: () => send({ type: "next_question", fromRound: state.currentRound }),
   });
-  nextButton.disabled = current?.status !== "published";
 
-  const viewStatus = viewing?.status ?? "open";
-  const list = answersList(state.answers, {
-    className: "judge",
-    actions: (row) =>
-      el("div", { className: "mark-actions" }, [
-        markButton(row, "correct"),
-        markButton(row, "wrong"),
-        markButton(row, null),
-      ]),
-  });
-
-  replaceChildren(
-    app,
+  const listSlot = el("div", { className: "list-slot" });
+  const noticeEl = el("p", { className: "error notice", attrs: { role: "alert" } });
+  const nodes = [
     el("div", { className: "board-bar" }, [
-      el("div", { className: "board-bar-main" }, [
-        roundList,
-        el("span", { className: "bar-divider", attrs: { "aria-hidden": "true" } }),
-        el("span", { className: `badge ${viewStatus}`, text: STATUS_LABEL[viewStatus] }),
-      ]),
+      picker,
+      el("span", { className: "count" }, ["回答数: ", countNum]),
       // 狭い画面では画面下に固定、PC ではボードの右上
       el("div", { className: "action-bar", attrs: { role: "group", "aria-label": "問題の操作" } }, [
         publishButton,
         nextButton,
       ]),
     ]),
-    el("div", { className: "list-bar" }, [
-      el("div", { className: "list-title" }, [
-        el("h2", { className: "round-title desk-visible" }, roundLabel(state.viewRound)),
-        el("h3", { text: "回答一覧" }),
-      ]),
-      el("span", { className: "count" }, ["回答数: ", el("span", { className: "num", text: viewing?.answerCount ?? 0 })]),
-    ]),
-    el("div", { className: "list-head judge", attrs: { "aria-hidden": "true" } }, [
-      el("span", { text: "順位" }),
-      el("span", { className: "mob-only", text: "名前 / 回答" }),
-      el("span", { className: "desk-only", text: "名前" }),
-      el("span", { className: "desk-only", text: "回答" }),
-      el("span", { text: "判定" }),
-    ]),
-    list,
-    el("p", {
-      className: "error notice",
-      text: notice ?? "",
-      attrs: notice ? { role: "alert" } : { role: "alert", hidden: "" },
+    el("h2", { className: "visually-hidden", text: "回答一覧" }),
+    listSlot,
+    noticeEl,
+  ];
+  return { nodes, roundNum, roundSelect, optionsKey: "", countNum, publishButton, nextButton, listSlot, noticeEl };
+}
+
+function render() {
+  const refocus = focusedButtonSelector();
+  if (fatal) {
+    board = null;
+    replaceChildren(app, el("p", { className: "error section", text: fatal }));
+    return;
+  }
+  if (!state) {
+    board = null;
+    replaceChildren(app, el("p", { className: "section", text: "接続中…" }));
+    return;
+  }
+
+  allowResubmitSelect.value = state.allowResubmit ? "1" : "0";
+  allowResubmitSelect.disabled = !connected;
+
+  if (!board) {
+    board = buildBoard();
+    replaceChildren(app, ...board.nodes);
+  }
+
+  const current = state.rounds.find((r) => r.round === state.currentRound);
+  const viewing = state.rounds.find((r) => r.round === state.viewRound);
+
+  // 問題切替: 選択肢は問題が増えたとき・現在の問題が変わったときだけ作り直す（開いている一覧を閉じない）
+  const optionsKey = `${state.rounds.map((r) => r.round).join(",")}|${state.currentRound}`;
+  if (board.optionsKey !== optionsKey) {
+    board.optionsKey = optionsKey;
+    board.roundSelect.replaceChildren(
+      ...state.rounds.map((r) =>
+        el("option", {
+          text: r.round === state.currentRound ? `第${r.round}問（現在）` : `第${r.round}問`,
+          attrs: { value: String(r.round) },
+        }),
+      ),
+    );
+  }
+  if (board.roundSelect.value !== String(state.viewRound)) board.roundSelect.value = String(state.viewRound);
+  board.roundNum.textContent = String(state.viewRound);
+  board.countNum.textContent = String(viewing?.answerCount ?? 0);
+
+  // 公開 / 次の問題（現在の問題に対する操作）。公開済みかどうかは「回答を公開」が押せないことで示す
+  board.publishButton.disabled = current?.status !== "open";
+  board.nextButton.disabled = current?.status !== "published";
+
+  board.listSlot.replaceChildren(
+    answersList(state.answers, {
+      className: "judge",
+      actions: (row) =>
+        el("div", { className: "mark-actions" }, [
+          markButton(row, "correct"),
+          markButton(row, "wrong"),
+          markButton(row, null),
+        ]),
     }),
   );
+  board.noticeEl.textContent = notice ?? "";
+  board.noticeEl.hidden = !notice;
   // 作り直しでフォーカスが失われないよう、同じボタンに戻す
   if (refocus) document.querySelector(refocus)?.focus();
 }

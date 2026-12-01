@@ -78,19 +78,6 @@ p { margin: 0; }
   border: 0;
 }
 
-/* 画面幅で出し分ける見出し・ラベル */
-.desk-only { display: none; }
-/* 狭い画面では読み上げ専用、PC では表示する見出し */
-.desk-visible {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 
 /* ------------------------------------------------------------------
@@ -153,7 +140,7 @@ body[data-view="name"] .site-header h1 { font-size: 40px; line-height: 1.1; lett
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.me button { flex-shrink: 0; padding: 0 10px; }
+.rename-button { flex-shrink: 0; }
 
 /* 接続状態（role="status"） */
 .status {
@@ -193,7 +180,16 @@ select {
   font-size: 18px;
 }
 .input-lg { font-size: 22px; font-weight: 700; }
-.input-answer { height: 72px; font-size: 28px; font-weight: 700; }
+/* 回答欄（複数行。Enter は改行） */
+.input-answer {
+  display: block;
+  height: 176px;
+  padding: 14px;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.4;
+  resize: none;
+}
 /* URL は折り返して全体を読めるようにする（読み取り専用の textarea） */
 .input-url {
   display: block;
@@ -242,7 +238,7 @@ button svg,
 .primary:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
 @media (hover: hover) {
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
-  button:not(.primary):not(:disabled):not(.selected):not([aria-pressed="true"]):hover,
+  button:not(.primary):not(:disabled):not([aria-pressed="true"]):hover,
   .button:not(.primary):hover { background: var(--paper); }
 }
 
@@ -309,6 +305,7 @@ main > .error,
 .icon-button {
   width: 48px;
   height: 48px;
+  min-height: 0;
   padding: 0;
   border: 2px solid var(--ink);
   border-radius: 4px;
@@ -328,7 +325,6 @@ main > .error,
   gap: 12px;
   margin: 0 -16px;
   padding: 24px 16px 18px;
-  border-bottom: 2px solid var(--ink);
 }
 .round-title {
   display: flex;
@@ -342,41 +338,25 @@ main > .error,
 .round-head.compact .round-title { gap: 5px; font-size: 20px; }
 .round-head.compact .round-title .num { font-size: 60px; }
 
-.badge {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 2px solid var(--ink);
-  border-radius: 4px;
-  background: var(--surface);
-  font-size: 18px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.badge.open { border-color: var(--accent); background: var(--accent); color: var(--surface); }
-.badge.open::before { content: ""; width: 8px; height: 8px; background: var(--surface); }
-
 .entry-form { padding-top: 28px; }
 .entry-form button { margin-top: 10px; }
 .answer-form { padding-top: 22px; }
+.answer-form label { line-height: 1.3; }
 .answer-form button[type="submit"] { margin-top: 10px; }
+
+/* 残り文字数（X 風のリング。残り 20 文字以下で朱色にして数値を出す） */
+.counter { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 28px; }
+.ring { flex-shrink: 0; width: 24px; height: 24px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 2.5; }
+.ring-track { stroke: var(--rule); }
+.ring-bar { stroke: var(--muted); }
+.counter.warn .ring-bar { stroke: var(--accent); }
+.counter-remain { color: var(--accent); line-height: 1.2; }
+.counter-remain:empty { display: none; }
 .section { display: flex; flex-direction: column; gap: 16px; padding-top: 22px; }
 
 .done { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 700; }
-.done-icon {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 4px;
-  background: var(--ink);
-  color: var(--surface);
-}
+.done svg { flex-shrink: 0; width: 26px; height: 26px; }
 .sending { font-size: 24px; font-weight: 700; }
 
 .answer-card { border: 2px solid var(--ink); border-radius: 6px; background: var(--surface); }
@@ -396,6 +376,7 @@ main > .error,
   line-height: 1.25;
   letter-spacing: 0.04em;
   text-align: center;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 /* 長い回答は小さめにして左寄せ */
@@ -405,22 +386,14 @@ main > .error,
  * 回答一覧（参加者の公開後一覧・管理者の判定一覧）
  * ------------------------------------------------------------------ */
 
-.list-head {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) 44px;
-  gap: 10px;
-  align-items: end;
-  padding: 14px 0 8px;
-  border-bottom: 1px solid var(--rule);
-}
-.list-head h3 { grid-column: 1 / 3; }
-.list-head .col { color: var(--muted); text-align: center; }
-
-.answers { margin: 0; padding: 0; list-style: none; }
+/* 順位の列幅（--rank-w）は最大桁数で決める（common.js が rank-d1〜d3 を付ける） */
+.answers { --rank-w: 24px; margin: 0; padding: 0; list-style: none; }
+.answers.rank-d2,
+.answers.rank-d3 { --rank-w: 40px; }
 .answers > li {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) 44px;
-  gap: 10px;
+  grid-template-columns: var(--rank-w) minmax(0, 1fr) 44px;
+  gap: 12px;
   align-items: center;
   min-height: 76px;
   padding: 8px 0;
@@ -442,41 +415,28 @@ main > .error,
   font-size: 30px;
   font-weight: 600;
   line-height: 1;
-  text-align: right;
+  text-align: left;
   font-variant-numeric: tabular-nums;
 }
 .rank.top { font-size: 36px; color: var(--accent); }
 .rank.wide { font-size: 22px; }
 
-.who { min-width: 0; }
+.who { min-width: 0; line-height: 1.3; }
 .who .name { color: var(--muted); overflow-wrap: anywhere; }
-.who .answer { margin-top: 2px; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
+.who .answer { margin-top: 2px; font-size: 22px; font-weight: 700; white-space: pre-wrap; overflow-wrap: anywhere; }
 li.mine .who .name { color: var(--ink); font-weight: 700; }
 
 .mark { display: flex; justify-content: center; }
 .mark-correct { color: var(--maru); }
 .mark-wrong { color: var(--batsu); }
 
-/* 管理者: 判定ボタン付きの行 */
-.list-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 8px;
-  margin: 0 -16px;
-  padding: 4px 16px 10px;
-  border-bottom: 2px solid var(--ink);
+/* 管理者: 判定ボタン付きの行（狭い画面では 2 行目に判定ボタンを右寄せ） */
+.answers.judge > li {
+  grid-template-columns: var(--rank-w) minmax(0, 1fr);
+  gap: 6px 12px;
+  min-height: 0;
+  padding: 10px 0;
 }
-.list-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 28px; }
-.list-bar h3 { font-size: 18px; }
-.list-bar .count { white-space: nowrap; }
-
-.list-head.judge,
-.answers.judge > li { grid-template-columns: 40px minmax(0, 1fr) 176px; gap: 8px; }
-.list-head.judge { padding: 6px 0; color: var(--muted); }
-.list-head.judge > :first-child { text-align: right; }
-.answers.judge > li { min-height: 80px; }
 .answers.judge .rank { font-size: 30px; }
 .answers.judge .rank.top { font-size: 34px; }
 .answers.judge .rank.wide { font-size: 20px; }
@@ -484,8 +444,9 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
 .answers.judge .who .answer { font-size: 20px; }
 
 .mark-actions { display: flex; gap: 4px; }
+.answers.judge .mark-actions { grid-column: 1 / -1; justify-content: flex-end; }
 .mark-button { width: 44px; height: 44px; padding: 0; }
-.mark-button.clear { width: auto; min-width: 72px; padding: 0 10px; }
+.mark-button.clear { width: 64px; }
 .mark-button.correct[aria-pressed="true"] { border-color: var(--maru); background: var(--maru); color: var(--surface); }
 .mark-button.wrong[aria-pressed="true"] { border-color: var(--batsu); background: var(--batsu); color: var(--surface); }
 
@@ -493,17 +454,58 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
  * 管理者画面
  * ------------------------------------------------------------------ */
 
-.header-actions { margin-left: auto; }
-.icon-button.settings-button { width: 44px; height: 44px; }
+body.admin .site-header { min-height: 58px; padding-block: 4px; }
+.icon-button.settings-button,
+.icon-button.rename-button { width: 44px; height: 44px; }
 
-/* 問題切替・状態バッジ・公開 / 次の問題 */
-.board-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; }
-.board-bar-main { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px; }
-.board-bar-main .badge { margin-left: auto; }
-.bar-divider { display: none; }
-.round-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.round { padding: 0 10px; }
-.round.selected { background: var(--ink); color: var(--surface); }
+/* 問題切替（見出しを兼ねる）と回答数。狭い画面では 1 行に並べる */
+.board-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0; }
+.board-bar .count { white-space: nowrap; }
+
+/* 「第N問 ▾」の箱。透明なネイティブのセレクトを全面に重ねる */
+.round-picker {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  height: 52px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.round-picker:has(.round-select:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+@media (hover: hover) {
+  .round-picker:hover { background: var(--paper); }
+}
+.round-picker-label {
+  display: flex;
+  align-items: center;
+  padding: 0 16px 0 14px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.round-picker-label .num { margin: 0 0.06em; }
+.round-picker-chevron {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  border-left: 2px solid var(--ink);
+}
+.round-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
 
 /* 公開 / 次の問題（狭い画面では画面下に固定） */
 .action-bar {
@@ -550,14 +552,16 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
 .settings-top h2 { font-size: 20px; letter-spacing: 0.04em; }
 .settings-close { width: 44px; height: 44px; }
 .settings-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* 項目のあいだは線ではなく余白で区切る（項目内 8〜12px、項目間 24px） */
 .settings-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px var(--gx);
-  border-bottom: 2px solid var(--ink);
+  padding: 12px var(--gx);
 }
-.settings-section:last-child { border-bottom: 0; }
+.settings-section:first-child { padding-top: 20px; }
+.settings-section:last-child { padding-bottom: 20px; }
+#qr-section { gap: 12px; }
 .settings-section h3 { font-size: 18px; }
 .copy-url { align-self: stretch; min-height: 48px; margin-top: 2px; }
 .hint-text { color: var(--muted); line-height: 1.5; }
@@ -605,7 +609,7 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   body:not(.admin) .site-header h1 { font-size: 22px; }
   body:not(.admin) .me { gap: 14px; }
   body:not(.admin) #me-name { font-size: 20px; }
-  body:not(.admin) .me button { min-height: 48px; padding: 0 16px; }
+  .icon-button.rename-button { width: 48px; height: 48px; }
   body:not(.admin) .status { padding-inline: var(--gx-head); }
 
   /* 参加者: 中央のシート */
@@ -640,7 +644,7 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   body[data-view="pending"] main,
   body[data-view="submitted"] main {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: minmax(200px, max-content) minmax(0, 1fr);
     align-items: start;
     column-gap: 48px;
   }
@@ -661,7 +665,8 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
 
   body:not(.admin) .answer-form { gap: 12px; padding-top: 0; }
   body:not(.admin) .answer-form label { font-size: 20px; }
-  body:not(.admin) .input-answer { height: 96px; padding: 0 20px; font-size: 40px; }
+  body:not(.admin) .input-answer { height: 248px; min-height: 120px; padding: 18px 20px; font-size: 40px; resize: vertical; }
+  body:not(.admin) .ring { width: 26px; height: 26px; }
   body:not(.admin) .answer-form button[type="submit"] {
     min-height: 64px;
     margin-top: 12px;
@@ -674,7 +679,7 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   body:not(.admin) .section { gap: 20px; padding-top: 0; }
   body[data-view="submitted"] .section { gap: 12px; }
   body:not(.admin) .done { gap: 12px; font-size: 30px; }
-  body:not(.admin) .done-icon { width: 36px; height: 36px; }
+  body:not(.admin) .done svg { width: 32px; height: 32px; }
   body:not(.admin) .sending { font-size: 30px; }
   body:not(.admin) .answer-card-head { padding: 12px 20px; }
   body:not(.admin) .my-answer { padding: 52px 24px 56px; font-size: 60px; }
@@ -687,23 +692,19 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   body:not(.admin) .round-head.compact .round-title { gap: 6px; font-size: 26px; }
   body:not(.admin) .round-head.compact .round-title .num { font-size: 104px; }
 
-  body:not(.admin) .desk-only { display: revert; }
-  body:not(.admin) .mob-only { display: none; }
-
-  body:not(.admin) .list-head,
+  /* 列は 順位・名前（220px）・回答・正誤（96px）。見出し行は置かない */
+  body:not(.admin) .answers { --rank-w: 48px; margin-top: 32px; }
+  body:not(.admin) .answers.rank-d2 { --rank-w: 56px; }
+  body:not(.admin) .answers.rank-d3 { --rank-w: 60px; }
   body:not(.admin) .answers > li {
-    grid-template-columns: 104px minmax(0, 220px) minmax(0, 1fr) 96px;
+    grid-template-columns: var(--rank-w) minmax(0, 204px) minmax(0, 1fr) 96px;
     column-gap: 16px;
   }
-  body:not(.admin) .list-head { row-gap: 0; padding: 8px 0 10px; border-bottom: 2px solid var(--ink); }
-  body:not(.admin) .list-head h3 { grid-column: 1 / -1; padding: 12px 0 12px; font-size: 20px; }
-  body:not(.admin) .list-head .col { text-align: left; }
-  body:not(.admin) .list-head .col:first-of-type { padding-right: 16px; text-align: right; }
-  body:not(.admin) .list-head .col:last-child { text-align: center; }
   body:not(.admin) .answers > li { min-height: 88px; padding: 8px 0; }
   body:not(.admin) .answers > li.mine { margin: 0; padding: 8px 0; }
   body:not(.admin) .answers .who { display: contents; }
-  body:not(.admin) .rank { padding-right: 16px; font-size: 46px; }
+  body:not(.admin) .mark svg { width: 36px; height: 36px; }
+  body:not(.admin) .rank { font-size: 46px; }
   body:not(.admin) .rank.top { font-size: 56px; }
   body:not(.admin) .rank.wide { font-size: 32px; }
   body:not(.admin) .who .name { color: var(--ink); font-size: 20px; }
@@ -751,27 +752,30 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
 
 @media (min-width: 960px) {
   body.admin { --wrap: 1280px; --gx-head: max(40px, calc((100% - var(--wrap)) / 2)); }
-  body.admin .site-header { min-height: 68px; padding-inline: var(--gx-head); }
+  body.admin .site-header { min-height: 70px; padding-inline: var(--gx-head); }
   body.admin .brand { gap: 10px; }
   body.admin .brand-mark { width: 18px; height: 18px; }
   body.admin .site-header h1 { font-size: 22px; }
   body.admin .status { padding-inline: var(--gx-head); }
-  body.admin .desk-only { display: revert; }
-  body.admin .mob-only { display: none; }
-  body.admin .desk-visible { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
-  body.admin .badge { min-height: 40px; padding: 0 14px; }
-  body.admin .badge.open::before { width: 10px; height: 10px; }
   .icon-button.settings-button { width: 48px; height: 48px; }
 
   body.admin main { max-width: 1360px; margin: 0 auto; padding: 24px 40px 48px; }
 
-  .board-bar { justify-content: space-between; gap: 16px 24px; padding: 0 0 20px; border-bottom: 2px solid var(--ink); }
-  .board-bar-main { flex: 0 1 auto; gap: 12px 20px; }
-  .board-bar-main .badge { margin-left: 0; }
-  .bar-divider { display: block; width: 2px; height: 40px; background: var(--rule); }
-  .round-list { gap: 8px; }
-  .round { min-height: 48px; padding: 0 14px; }
+  /* 上段に問題切替と公開 / 次の問題、下段に回答数（右寄せ） */
+  .board-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "picker actions" "count count";
+    gap: 0 24px;
+    padding: 0;
+  }
+  .round-picker { grid-area: picker; justify-self: start; height: 60px; }
+  .round-picker-label { padding: 0 16px 0 20px; font-size: 32px; }
+  .round-picker-chevron { width: 52px; }
+  .round-picker-chevron svg { width: 18px; height: 18px; }
+  .board-bar .count { grid-area: count; justify-self: end; padding: 24px 0 12px; font-size: 22px; line-height: 1.2; }
   .action-bar {
+    grid-area: actions;
     position: static;
     display: flex;
     flex-wrap: wrap;
@@ -782,29 +786,27 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   }
   .action-bar button { min-height: 60px; padding: 0 28px; font-size: 20px; }
 
-  .list-bar { gap: 8px 24px; margin: 0; padding: 28px 0 14px; border-bottom: 0; }
-  .list-title .round-title { gap: 6px; font-size: 28px; }
-  .list-title .round-title .num { font-size: 112px; line-height: 0.8; letter-spacing: -0.04em; }
-  .list-bar h3 { font-size: 20px; }
-  .list-bar .count { font-size: 22px; }
-
-  .list-head.judge,
+  /* 列は 順位・名前（208px）・回答・判定（196px）。見出し行は置かない */
+  .answers.judge { --rank-w: 56px; }
+  .answers.judge.rank-d2,
+  .answers.judge.rank-d3 { --rank-w: 76px; }
   .answers.judge > li {
-    grid-template-columns: 112px minmax(0, 2fr) minmax(0, 3fr) 212px;
-    column-gap: 24px;
+    grid-template-columns: var(--rank-w) minmax(0, 208px) minmax(0, 1fr) 196px;
+    gap: 0 24px;
+    min-height: 108px;
+    padding: 10px 0;
   }
-  .list-head.judge { padding: 8px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-  .list-head.judge > :first-child { text-align: right; }
-  .answers.judge > li { min-height: 108px; padding: 10px 0; }
+  .answers.judge .mark-actions { grid-column: auto; justify-content: flex-start; }
   .answers.judge .who { display: contents; }
-  .answers.judge .rank { padding-right: 0; font-size: 64px; letter-spacing: -0.03em; }
+  .answers.judge .rank { font-size: 64px; letter-spacing: -0.03em; }
   .answers.judge .rank.top { font-size: 80px; }
   .answers.judge .rank.wide { font-size: 44px; }
   .answers.judge .who .name { color: var(--ink); font-size: 24px; white-space: normal; overflow-wrap: anywhere; }
   .answers.judge .who .answer { font-size: 40px; line-height: 1.25; }
   .mark-actions { gap: 8px; }
   .mark-button { width: 52px; height: 52px; }
-  .mark-button.clear { min-width: 84px; padding: 0 12px; }
+  .mark-button svg { width: 26px; height: 26px; }
+  .mark-button.clear { width: 76px; }
 
   /* ルーム設定のポップオーバー（設定ボタンの下・右寄せ、キャレット付き） */
   .settings:popover-open {
@@ -834,8 +836,10 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
   .settings:popover-open .settings-top { min-height: 0; padding: 16px 20px 14px; }
   .settings:popover-open .settings-close { display: none; }
   .settings:popover-open .settings-body { border-radius: 0 0 6px 6px; }
-  .settings:popover-open .settings-section { padding: 16px 20px 18px; border-bottom: 0; }
-  .settings:popover-open .settings-section + .settings-section { border-top: 1px solid var(--rule); }
+  .settings:popover-open .settings-section { padding: 6px 20px 18px; }
+  .settings:popover-open .settings-section:first-child { padding-top: 16px; }
+  .settings:popover-open .settings-section:last-child { padding-bottom: 20px; }
+  .settings:popover-open #qr-section { gap: 10px; }
   .settings:popover-open .qr { justify-content: start; }
 }
 

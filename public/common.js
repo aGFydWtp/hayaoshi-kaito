@@ -236,8 +236,15 @@ export function roomIdFromPath() {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+/** SVG 要素を作る（属性はすべて setAttribute。style 属性は使わない） */
+export function svgEl(tag, attrs = {}, children = []) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  for (const c of children) node.append(c);
+  return node;
+}
+
 function svgIcon(size, attrs, shapes) {
-  const svg = document.createElementNS(SVG_NS, "svg");
   const base = {
     width: size,
     height: size,
@@ -248,17 +255,12 @@ function svgIcon(size, attrs, shapes) {
     focusable: "false",
     ...attrs,
   };
-  for (const [k, v] of Object.entries(base)) svg.setAttribute(k, String(v));
-  for (const [tag, shapeAttrs] of shapes) {
-    const shape = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(shapeAttrs)) shape.setAttribute(k, String(v));
-    svg.append(shape);
-  }
-  return svg;
+  return svgEl("svg", base, shapes.map(([tag, shapeAttrs]) => svgEl(tag, shapeAttrs)));
 }
 
 export const icons = {
-  check: () => svgIcon(18, { "stroke-width": 2.5, "stroke-linecap": "square" }, [["path", { d: "M3.5 9.5l3.5 3.5 7.5-8" }]]),
+  /** 「送信しました」のチェック（大きさは CSS で決める） */
+  check: () => svgIcon(18, { "stroke-width": 2.25, "stroke-linecap": "square" }, [["path", { d: "M3 9.5l4 4 8-9" }]]),
   info: () =>
     svgIcon(16, { "stroke-width": 1.5 }, [
       ["rect", { x: 1.75, y: 1.75, width: 12.5, height: 12.5, rx: 1 }],
@@ -279,6 +281,9 @@ export const icons = {
   /** 保存（ダウンロード、22px） */
   download: () =>
     svgIcon(22, { "stroke-width": 2, "stroke-linecap": "square" }, [["path", { d: "M11 3v10M6.5 8.5L11 13l4.5-4.5M3.5 15v3.5h15V15" }]]),
+  /** 問題切替の ▾（16px。PC では CSS で大きくする） */
+  chevron: () =>
+    svgIcon(16, { "stroke-width": 2.25, "stroke-linecap": "square" }, [["path", { d: "M3.5 6l4.5 4.5L12.5 6" }]]),
   /** 判定ボタンの ×（22px） */
   batsuSmall: () =>
     svgIcon(22, { "stroke-width": 3, "stroke-linecap": "square" }, [["path", { d: "M5 5l12 12M17 5L5 17" }]]),
@@ -305,7 +310,9 @@ function markCell(mark) {
  * actions(row) を渡すと正誤マークの代わりにその要素（管理者の判定ボタン）を置く。
  */
 export function answersList(rows, { highlight, actions, className } = {}) {
-  const list = el("ol", { className: className ? `answers ${className}` : "answers" });
+  // 順位の列幅は最大桁数で決める（全行で列をそろえる）。1 桁なら細い列
+  const digits = Math.min(3, Math.max(1, ...rows.map((r) => String(r.rank).length)));
+  const list = el("ol", { className: ["answers", `rank-d${digits}`, className].filter(Boolean).join(" ") });
   for (const r of rows) {
     const mine = Boolean(highlight && highlight(r));
     const rank = String(r.rank);

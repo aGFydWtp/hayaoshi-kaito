@@ -1,4 +1,4 @@
-import { answersList, createConnection, el, icons, replaceChildren, roomIdFromPath, roundLabel } from "/common.js";
+import { answersList, createConnection, el, icons, replaceChildren, roomIdFromPath, roundLabel, svgEl } from "/common.js";
 
 const app = document.getElementById("app");
 const statusEl = document.getElementById("status");
@@ -204,12 +204,14 @@ function roundTitle({ compact = false } = {}) {
 
 /** 自分の回答を大きく見せるカード */
 function answerCard(answer) {
+  // 長い回答・複数行の回答は小さめにして左寄せ
+  const long = answer.length > 12 || answer.includes("\n");
   return el("div", { className: "answer-card" }, [
     el("div", { className: "answer-card-head" }, [
       el("span", { text: "回答" }),
       el("span", {}, roundLabel(state.question.round)),
     ]),
-    el("p", { className: answer.length > 12 ? "my-answer long" : "my-answer", text: answer }),
+    el("p", { className: long ? "my-answer long" : "my-answer", text: answer }),
   ]);
 }
 
@@ -237,21 +239,71 @@ function renderNameForm() {
   return [form, noticeEl()];
 }
 
+/** 回答の上限（src/validation.ts の ANSWER_MAX と一致させる。数え方もサーバーと同じコードポイント数） */
+const ANSWER_MAX = 200;
+/** 残りがこの文字数以下になったら数値を出し、読み上げる */
+const ANSWER_WARN = 20;
+/** 残量リングの円周（半径 10） */
+const RING_LENGTH = 2 * Math.PI * 10;
+
+/** サーバーの整形（FR-14: CRLF / CR を LF に、前後の空白を除く）後のコードポイント数 */
+function answerLength(value) {
+  return [...value.replace(/\r\n?/g, "\n").trim()].length;
+}
+
+/** 残り文字数の表示（X 風のリング。残りわずかで数値を出す） */
+function answerCounter() {
+  const bar = svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-bar" });
+  const ring = svgEl("svg", { class: "ring", viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, [
+    svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-track" }),
+    bar,
+  ]);
+  const remainEl = el("span", { className: "counter-remain num", attrs: { "aria-hidden": "true" } });
+  // 残りわずかのときだけ内容が変わる（それ以外は空のまま）ので、打鍵ごとには読み上げない
+  const live = el("span", { className: "visually-hidden", attrs: { "aria-live": "polite" } });
+  const root = el("div", { className: "counter" }, [remainEl, ring, live]);
+  function update(value) {
+    const used = answerLength(value);
+    const remain = ANSWER_MAX - used;
+    const warn = remain <= ANSWER_WARN;
+    const filled = Math.min(used, ANSWER_MAX) / ANSWER_MAX * RING_LENGTH;
+    bar.setAttribute("stroke-dasharray", `${filled.toFixed(2)} ${RING_LENGTH.toFixed(2)}`);
+    root.classList.toggle("warn", warn);
+    root.classList.toggle("over", remain < 0);
+    remainEl.textContent = warn ? `残り ${remain}` : "";
+    const message = !warn ? "" : remain < 0 ? `${-remain} 文字超えています` : `あと ${remain} 文字`;
+    if (live.textContent !== message) live.textContent = message;
+    return remain >= 0;
+  }
+  return { root, update };
+}
+
 function renderAnswerForm() {
-  const input = el("input", {
+  // 複数行の回答欄。Enter は改行になり、送信は「送信」ボタンだけで行う。
+  // maxlength は UTF-16 単位で数えるため、絵文字などのサロゲートペアを考えて上限の 2 倍にする（超過は下の表示で知らせる）
+  const input = el("textarea", {
     className: "input-answer",
-    attrs: { type: "text", id: "answer-input", maxlength: "400", autocomplete: "off", required: "" },
+    attrs: { id: "answer-input", rows: "4", maxlength: String(ANSWER_MAX * 2), autocomplete: "off", required: "" },
   });
   if (draft !== null) input.value = draft;
   else if (editing && state.myAnswer) input.value = state.myAnswer.answer;
   draft = null;
+  const counter = answerCounter();
+  const submitButton = el("button", { className: "primary block", text: "送信", attrs: { type: "submit" } });
+  const syncCounter = () => {
+    submitButton.disabled = !counter.update(input.value);
+  };
+  input.addEventListener("input", syncCounter);
+  syncCounter();
   const form = el("form", { className: "stack answer-form" }, [
-    el("label", { text: "回答（200 文字以内）", attrs: { for: "answer-input" } }),
+    el("label", { text: "回答", attrs: { for: "answer-input" } }),
     input,
-    el("button", { className: "primary block", text: "送信", attrs: { type: "submit" } }),
+    counter.root,
+    submitButton,
   ]);
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
+    if (answerLength(input.value) > ANSWER_MAX) return;
     submitAnswer(input.value);
   });
   const children = [roundTitle(), form];
@@ -286,7 +338,7 @@ function renderPending() {
 
 function renderSubmitted() {
   const section = el("div", { className: "section" }, [
-    el("p", { className: "done" }, [el("span", { className: "done-icon" }, [icons.check()]), "送信しました"]),
+    el("p", { className: "done" }, [icons.check(), "送信しました"]),
     answerCard(state.myAnswer.answer),
   ]);
   if (state.allowResubmit) {
@@ -310,13 +362,7 @@ function renderSubmitted() {
 function renderResults() {
   return [
     roundTitle({ compact: true }),
-    el("div", { className: "list-head" }, [
-      el("h3", { text: "全回答" }),
-      el("span", { className: "col desk-only", text: "順位", attrs: { "aria-hidden": "true" } }),
-      el("span", { className: "col desk-only", text: "名前", attrs: { "aria-hidden": "true" } }),
-      el("span", { className: "col desk-only", text: "回答", attrs: { "aria-hidden": "true" } }),
-      el("span", { className: "col", text: "正誤", attrs: { "aria-hidden": "true" } }),
-    ]),
+    el("h3", { className: "visually-hidden", text: "全回答" }),
     answersList(state.results ?? [], { highlight: (r) => r.mine }),
   ];
 }
