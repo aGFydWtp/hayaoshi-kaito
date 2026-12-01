@@ -76,12 +76,12 @@ PC では、回答が 1 行に並びます。
 - Cloudflare Workers の Worker が 1 つあります（`src/index.ts`）。経路は Hono で書いています。
   - `POST /api/rooms` でルームを作り、`roomId` と `adminToken` を返します。
   - `GET /api/rooms/{roomId}/ws` の WebSocket を、そのルームの Durable Object に渡します。
-  - `/r/{roomId}` と `/r/{roomId}/admin` は `public/participant.html` と `public/admin.html` を返します。
+  - `/r/{roomId}` と `/r/{roomId}/admin` は参加者画面（ビルドした `participant.html`）と `public/admin.html` を返します。
   - それ以外は Workers Static Assets で、ビルド結果の `dist/client/` を配信します。
 - ルームごとに Durable Object（`src/room.ts` の `Room`）が 1 つあり、問題・参加者・回答を SQLite ストレージに保存します。WebSocket は Hibernation API で受け付けます。期限切れのルームは Durable Object の alarm で消します。
 - 主催者 URL のトークンは URL のフラグメント（`#` のあと）に置き、サーバーにはハッシュだけを保存します。
-- トップ画面は Preact と TypeScript で書き（`client/top/`）、Vite でビルドします。画面の中身はビルド時に HTML に書き出し、ブラウザで引き継いで動かします。
-- 参加者画面と主催者画面は `public/` の HTML・CSS・JavaScript で、ビルドで書き換えずにそのまま配信します。
+- トップ画面と参加者画面は Preact と TypeScript で書き（`client/top/`、`client/participant/`）、Vite でビルドします。画面の中身はビルド時に HTML に書き出し、ブラウザで引き継いで動かします。
+- 主催者画面は `public/` の HTML・CSS・JavaScript で、ビルドで書き換えずにそのまま配信します。
 - Worker と画面で共有する通信の型は `src/shared/protocol.ts` にあります。
 - ビルドは Vite と `@cloudflare/vite-plugin` で Worker と画面をまとめて行い、`dist/` に書き出します。コードの整形とリントには Biome を使います。
 
@@ -140,9 +140,9 @@ pnpm format     # Biome で整形します
 | 場所 | 中身 |
 |---|---|
 | `src/` | Worker と Durable Object（`index.ts`、`room.ts`、`validation.ts`）。`src/shared/` に Worker と画面で共有する通信の型 |
-| `client/` | トップ画面の Preact と TypeScript のコード。`client/top/` に画面、`client/lib/` に QR とコピーの処理 |
-| `index.html` | トップ画面の HTML。Vite はこのファイルからトップ画面をビルドします |
-| `public/` | 参加者画面・主催者画面の HTML と JavaScript、CSS、フォント、アイコン、`_headers`。ビルドでそのまま `dist/client/` にコピーします |
+| `client/` | トップ画面と参加者画面の Preact と TypeScript のコード。`client/top/` と `client/participant/` に画面、`client/lib/` に接続・回答一覧・残り文字数・QR・コピーなどの共通の処理 |
+| `index.html`、`participant.html` | トップ画面と参加者画面の HTML。Vite はこれらのファイルから画面をビルドします |
+| `public/` | 主催者画面の HTML と JavaScript、CSS、フォント、アイコン、`_headers`。ビルドでそのまま `dist/client/` にコピーします |
 | `dist/` | ビルド結果。`pnpm build` で作り、リポジトリには入れません |
 | `tests/` | vitest のテスト。`tests/e2e/` に Playwright の画面のテスト、`tests/load/` に負荷テスト |
 | `scripts/` | フォントを生成するスクリプトと、デプロイの前にビルド結果を確かめるスクリプト |
