@@ -327,7 +327,7 @@ if (!roomId) {
   fatal = "ルームが存在しないか期限切れです";
   render();
 } else if (!adminToken) {
-  fatal = "管理者 URL が無効です";
+  fatal = "主催者 URL が無効です";
   render();
 } else {
   const participantUrl = `${location.origin}/r/${roomId}`;

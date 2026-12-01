@@ -49,7 +49,7 @@ export async function copyText(text, statusEl) {
 
 /** 自動再接続しない切断コードと表示メッセージ（FR-24） */
 export const FATAL_CLOSE_MESSAGES = {
-  4401: "管理者 URL が無効です",
+  4401: "主催者 URL が無効です",
   4404: "ルームが存在しないか期限切れです",
   4408: "別のタブまたは端末で開かれたため、この画面の接続を終了しました",
   4409: "満員のため接続できません",
