@@ -196,3 +196,23 @@ export function PlusIcon() {
     </SvgIcon>
   );
 }
+
+/** 問題のリセット（反時計回りの矢印、20px） */
+export function ResetIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      aria-hidden="true"
+      focusable="false"
+      stroke-width="2.5"
+      stroke-linecap="square"
+    >
+      <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" />
+      <path d="M3.5 3.5V8.5h5" />
+    </svg>
+  );
+}

@@ -7,6 +7,8 @@ export interface Pending {
   round: number;
   answer: string;
   submitId: string;
+  /** 送ったときの state の epoch（問題のリセットの世代番号）。再送にも同じ値を使う */
+  epoch: number;
 }
 
 export type ViewName = "fatal" | "connecting" | "pending" | "name" | "results" | "submitted" | "answer";
@@ -96,14 +98,18 @@ export class ParticipantSession {
   }
 
   private onState(next: ParticipantState): void {
-    const roundChanged = !this.state || this.state.question.round !== next.question.round;
+    // 問題のリセットは、第1問のままでも次の問題へ進んだときと同じに扱う（epoch が変わる）
+    const roundChanged =
+      !this.state || this.state.question.round !== next.question.round || this.state.epoch !== next.epoch;
     this.state = next;
     if (roundChanged) {
       this.editing = false;
       this.notice = null;
       this.draft = null;
     }
-    if (this.pending && this.pending.round !== next.question.round) this.pending = null;
+    if (this.pending && (this.pending.round !== next.question.round || this.pending.epoch !== next.epoch)) {
+      this.pending = null;
+    }
     // 送信中の回答が受理済みなら（ack より先に state が届いた場合も）送信完了として扱う
     if (this.pending && next.myAnswer && next.myAnswer.submitId === this.pending.submitId) this.finishSubmit();
     if (!next.allowResubmit) this.editing = false;
@@ -111,7 +117,7 @@ export class ParticipantSession {
       this.resendOnState = false;
       // 送信中に切れた回答は同じ submitId で再送する（FR-24）
       const p = this.pending;
-      if (p) this.send({ type: "submit", round: p.round, answer: p.answer, submitId: p.submitId });
+      if (p) this.send({ type: "submit", round: p.round, answer: p.answer, submitId: p.submitId, epoch: p.epoch });
     }
     this.onChange();
   }
@@ -139,6 +145,13 @@ export class ParticipantSession {
       this.onChange();
       return;
     }
+    // リセット前の問題への回答を断られた: リセットの state で片づけ済み（または今から空の問題に戻る）なので、
+    // お知らせも下書きも出さない
+    if (msg.code === "stale_epoch") {
+      this.pending = null;
+      this.onChange();
+      return;
+    }
     // 送信中の回答へのエラー（理由を問わない）は送信中を解除し、入力欄に回答を戻す
     if (this.pending) {
       this.draft = this.pending.answer;
@@ -161,9 +174,10 @@ export class ParticipantSession {
 
   submitAnswer(answer: string): void {
     if (!this.state) return;
-    this.pending = { round: this.state.question.round, answer, submitId: uuid() };
+    const p: Pending = { round: this.state.question.round, answer, submitId: uuid(), epoch: this.state.epoch };
+    this.pending = p;
     this.notice = null;
-    this.send({ type: "submit", round: this.pending.round, answer, submitId: this.pending.submitId });
+    this.send({ type: "submit", round: p.round, answer, submitId: p.submitId, epoch: p.epoch });
     this.onChange();
   }
 

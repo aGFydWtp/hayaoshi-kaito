@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { AdminServerMessage } from "../../src/shared/protocol";
-import { CopyIcon } from "../lib/icons";
+import { CopyIcon, ResetIcon } from "../lib/icons";
 import { QrBlock } from "../lib/QrBlock";
 import { useCopyStatus } from "../lib/useCopyStatus";
 import { useRoomConnection } from "../lib/useRoomConnection";
 import { Board, focusedMarkSelector } from "./Board";
+import { ResetRoundsDialog } from "./ResetRoundsDialog";
 import { AdminSession } from "./session";
 import { useSettingsDialog } from "./useSettingsDialog";
 
@@ -58,6 +59,8 @@ export function App({ roomId, adminToken }: Props) {
   const urlRef = useRef<HTMLTextAreaElement>(null);
   const settings = useSettingsDialog(dialogRef, buttonRef, urlRef);
   const [copyStatus, copy] = useCopyStatus();
+  /** 問題のリセットの確認を開いているか */
+  const [confirmingReset, setConfirmingReset] = useState(false);
 
   const state = s.state;
   let content = null;
@@ -201,8 +204,40 @@ export function App({ roomId, adminToken }: Props) {
               許可すると、送り直した回答は最後尾に並びます
             </p>
           </section>
+          <section class="settings-section reset-section" aria-labelledby="reset-heading">
+            <h3 id="reset-heading">問題のリセット</h3>
+            <p id="reset-hint" class="hint-text">
+              すべての問題の回答・正誤・画像を消して、第1問から始めます。参加者と参加者 URL はそのままです
+            </p>
+            <button
+              id="reset-rounds"
+              class="reset-rounds"
+              type="button"
+              aria-describedby="reset-hint"
+              aria-haspopup="dialog"
+              disabled={!s.connected}
+              onClick={() => setConfirmingReset(true)}
+            >
+              <ResetIcon />
+              問題をリセット
+            </button>
+          </section>
         </div>
       </dialog>
+
+      {confirmingReset && state && (
+        <ResetRoundsDialog
+          currentRound={state.currentRound}
+          connected={s.connected}
+          onReset={() => {
+            s.resetRounds();
+            // 狭い画面で開いたままの設定も閉じ、第1問に戻った一覧を見せる（PC のポップオーバーは確認を開いたときに閉じている）
+            settings.close();
+          }}
+          onClose={() => setConfirmingReset(false)}
+          fallbackFocus={buttonRef}
+        />
+      )}
 
       <div id="status" class="status" role="status" hidden={!s.status}>
         {s.status ?? ""}

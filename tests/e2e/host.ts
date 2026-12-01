@@ -142,8 +142,9 @@ export class ParticipantClient {
   /** 現在の問題に回答を送り、ack まで待つ */
   async submit(answer: string): Promise<void> {
     const round = (this.state.question as { round: number }).round;
+    const epoch = (this.state.epoch as number | undefined) ?? 0;
     const submitId = crypto.randomUUID();
-    this.send({ type: "submit", round, answer, submitId });
+    this.send({ type: "submit", round, answer, submitId, epoch });
     await this.waitFor((m) => m.type === "ack" && m.submitId === submitId);
   }
 

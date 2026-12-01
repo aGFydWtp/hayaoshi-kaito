@@ -39,6 +39,8 @@ export class AdminSession {
 
   onMessage(msg: AdminServerMessage): void {
     if (msg.type === "state") {
+      // 問題のリセットで問題がなくなったので、選んで応答を待っている問題は取り消す（表示は第1問に戻る）
+      if (this.state && this.state.epoch !== msg.epoch) this.clearPendingViewRound();
       this.state = msg;
       this.connected = true;
       this.notice = null;
@@ -125,6 +127,11 @@ export class AdminSession {
 
   setMark(seq: number, mark: Mark): void {
     this.send({ type: "set_mark", seq, mark });
+  }
+
+  /** 問題のリセット（確認は画面の ResetRoundsDialog で済ませる）。送れたら true */
+  resetRounds(): boolean {
+    return this.send({ type: "reset_rounds" });
   }
 
   /** 送り直しの設定。送れなかったときは表示をサーバーの値に戻す（state 受信で確定する） */

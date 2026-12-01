@@ -48,7 +48,10 @@ export interface RoundImageResponse {
   image: RoundImage | null;
 }
 
-/** 問題の画像の情報。rev は問題ごとに送信のたびに増える（削除しても戻らない）。画像の URL の ?v= に使う */
+/**
+ * 問題の画像の情報。rev は問題ごとに送信のたびに増える（削除しても戻らない。問題のリセットのあとも、
+ * リセット前のどの rev よりも大きい番号から続ける）。画像の URL の ?v= に使う
+ */
 export interface RoundImage {
   rev: number;
 }
@@ -84,14 +87,17 @@ export type HelloMessage =
 export type ParticipantMessage =
   | { type: "join"; name: string }
   | { type: "rename"; name: string }
-  | { type: "submit"; round: number; answer: string; submitId: string };
+  /** epoch は回答を書いたときの state の epoch。今の epoch と違えば受け付けない（error: stale_epoch）。省くと 0 とみなす */
+  | { type: "submit"; round: number; answer: string; submitId: string; epoch: number };
 
 export type AdminMessage =
   | { type: "publish"; round: number }
   | { type: "next_question"; fromRound: number }
   | { type: "set_mark"; seq: number; mark: Mark }
   | { type: "set_settings"; allowResubmit: boolean }
-  | { type: "get_round"; round: number };
+  | { type: "get_round"; round: number }
+  /** 問題のリセット: すべての問題の回答・正誤・画像を消して第1問（受付中）から始める。参加者・ルーム・設定は残す */
+  | { type: "reset_rounds" };
 
 export type ClientMessage = HelloMessage | ParticipantMessage | AdminMessage;
 
@@ -117,6 +123,8 @@ export interface ResultRow {
 export interface ParticipantState {
   type: "state";
   roomId: string;
+  /** 問題のリセットの世代番号（リセットのたびに 1 増える。リセットしていないルームは 0） */
+  epoch: number;
   allowResubmit: boolean;
   me: { pid: number; name: string } | null;
   question: Question;
@@ -139,6 +147,8 @@ export interface AdminAnswerRow {
 export interface AdminState {
   type: "state";
   roomId: string;
+  /** 問題のリセットの世代番号（ParticipantState の epoch と同じ） */
+  epoch: number;
   allowResubmit: boolean;
   currentRound: number;
   rounds: Array<{ round: number; status: QuestionStatus; answerCount: number }>;
@@ -161,6 +171,8 @@ export type ErrorCode =
   | "name_taken"
   | "invalid_answer"
   | "not_accepting"
+  /** リセット前の問題への回答（submit の epoch が今の epoch と違う） */
+  | "stale_epoch"
   | "already_submitted"
   | "not_found"
   | "rate_limited"

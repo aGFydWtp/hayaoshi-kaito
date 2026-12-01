@@ -955,6 +955,33 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
 .settings .qr-status { grid-column: 1 / -1; min-height: 0; text-align: left; }
 .settings .qr-status:not(:empty) { margin-top: 12px; }
 
+/* 問題のリセット（設定のいちばん下。前の項目との間を広くあける） */
+.settings-section.reset-section { padding-top: 36px; }
+.settings-section.reset-section:last-child { padding-bottom: 32px; }
+.reset-rounds { align-self: stretch; min-height: 48px; margin-top: 4px; gap: 8px; color: var(--accent); }
+
+/* 確認のダイアログ（問題のリセット） */
+.confirm-dialog {
+  width: calc(100% - 32px);
+  max-width: 520px;
+  margin: auto;
+  padding: 24px 20px 20px;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.confirm-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.confirm-dialog::backdrop { background: rgb(26 26 26 / 0.55); }
+.confirm-dialog h2 { font-size: 22px; letter-spacing: 0.04em; }
+.confirm-desc { display: flex; flex-direction: column; gap: 8px; }
+.confirm-desc p { line-height: 1.6; }
+.confirm-strong { font-weight: 700; }
+.confirm-actions { display: flex; gap: 12px; margin-top: 8px; }
+.confirm-actions button { flex: 1; min-height: 52px; padding: 0 16px; }
+.confirm-actions .primary { letter-spacing: normal; }
+
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .select-wrap { position: relative; flex-shrink: 0; width: 128px; }
 .select-wrap select {
@@ -1363,6 +1390,11 @@ html.viewer-open { overflow: hidden; }
   .settings:popover-open .settings-section:last-child { padding-bottom: 20px; }
   .settings:popover-open #qr-section { gap: 10px; }
   .settings:popover-open .qr { justify-content: start; }
+  .settings:popover-open .settings-section.reset-section { padding-top: 16px; }
+  .settings:popover-open .settings-section.reset-section:last-child { padding-bottom: 20px; }
+
+  .confirm-dialog { padding: 28px 28px 24px; }
+  .confirm-actions { margin-top: 12px; }
 }
 
 /* CSS アンカー配置が使えるときは設定ボタンに追従させる（使えないときは client/admin/useSettingsDialog.ts が位置を決める） */

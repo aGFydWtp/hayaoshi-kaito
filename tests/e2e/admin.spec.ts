@@ -365,11 +365,13 @@ test("切断中は問題の操作・判定・設定を押せなくし、再接�
   await expect(page.locator(".count")).toHaveText("回答数: 1");
   const publish = page.getByRole("button", { name: "回答を公開" });
   const resubmit = page.locator("#allow-resubmit");
+  const reset = page.locator("#reset-rounds");
   const marks = page.locator("#app .mark-button");
   const maruA = page.getByRole("button", { name: "○（正解） 参加者A" });
   await expect(publish).toBeEnabled();
   await expect(picker(page)).toBeEnabled();
   await expect(resubmit).toBeEnabled();
+  await expect(reset).toBeEnabled();
   await expect(marks).toHaveCount(3);
   for (const m of await marks.all()) await expect(m).toBeEnabled();
   // 判定ボタンにフォーカスしたまま切れる
@@ -381,6 +383,7 @@ test("切断中は問題の操作・判定・設定を押せなくし、再接�
   await expect(page.getByRole("button", { name: "次の問題" })).toBeDisabled();
   await expect(picker(page)).toBeDisabled();
   await expect(resubmit).toBeDisabled();
+  await expect(reset).toBeDisabled();
   for (const m of await marks.all()) await expect(m).toBeDisabled();
   // 一覧は切断前のまま見える
   await expect(adminNames(page)).toHaveText(["参加者A"]);
@@ -391,6 +394,7 @@ test("切断中は問題の操作・判定・設定を押せなくし、再接�
   await expect(publish).toBeEnabled();
   await expect(picker(page)).toBeEnabled();
   await expect(resubmit).toBeEnabled();
+  await expect(reset).toBeEnabled();
   for (const m of await marks.all()) await expect(m).toBeEnabled();
   // 切断で外れたフォーカスは、押せるようになった同じ判定ボタンに戻す
   await expect(maruA).toBeFocused();

@@ -6,5 +6,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact"
   },
-  "include": ["./**/*.ts", "./**/*.tsx", "../src/shared/**/*.ts"]
+  "include": ["./**/*.ts", "./**/*.tsx", "../src/shared/**/*.ts", "../tests/client/**/*.ts"]
 }

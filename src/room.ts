@@ -53,6 +53,7 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   name_taken: "その名前は使われています。別の名前を入力してください",
   invalid_answer: "回答は 1〜200 文字で入力してください",
   not_accepting: "この問題の回答受付は終了しています",
+  stale_epoch: "問題がリセットされたため、この回答は受け付けませんでした",
   already_submitted: "回答済みです（送り直しは許可されていません）",
   not_found: "対象が見つかりません",
   rate_limited: "送信が多すぎます。少し待ってから再度お試しください",
@@ -94,7 +95,11 @@ interface Bucket {
 
 type Msg = Record<string, unknown> & { type: string };
 
-/** 問題の画像の表。rev は削除しても残し（data を NULL にする）、送り直したら続きの番号にする */
+/**
+ * 問題の画像の表。rev は削除しても残し（data を NULL にする）、送り直したら続きの番号にする。
+ * 問題のリセットで表を空にしても番号が戻らないよう、それまでの最大の rev を meta の image_rev_floor に残し、
+ * 新しく置く画像はその次の番号から始める
+ */
 const ROUND_IMAGES_SCHEMA = `
   CREATE TABLE IF NOT EXISTS round_images (
     round      INTEGER PRIMARY KEY REFERENCES questions(round),
@@ -270,11 +275,12 @@ export class Room extends DurableObject<Env> {
     const now = Date.now();
     const { rev } = this.sql
       .exec<{ rev: number }>(
-        `INSERT INTO round_images (round, rev, type, data, updated_at) VALUES (?, 1, ?, ?, ?)
+        `INSERT INTO round_images (round, rev, type, data, updated_at) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(round) DO UPDATE
              SET rev = rev + 1, type = excluded.type, data = excluded.data, updated_at = excluded.updated_at
          RETURNING rev`,
         round,
+        this.imageRevFloor() + 1,
         type,
         data,
         now,
@@ -409,6 +415,7 @@ export class Room extends DurableObject<Env> {
         case "set_mark":
         case "set_settings":
         case "get_round":
+        case "reset_rounds":
           return this.sendError(ws, "unauthorized");
         default:
           return this.sendError(ws, "bad_request");
@@ -432,6 +439,8 @@ export class Room extends DurableObject<Env> {
         return this.handleSetSettings(ws, msg);
       case "get_round":
         return this.handleGetRound(ws, att, msg);
+      case "reset_rounds":
+        return this.handleResetRounds();
       case "hello":
         return this.sendError(ws, "bad_request");
       case "join":
@@ -619,9 +628,14 @@ export class Room extends DurableObject<Env> {
     // 1. 名前未登録
     if (att.pid == null || !att.clientId) return this.sendError(ws, "not_joined");
     const { round, submitId } = msg;
-    if (!Number.isSafeInteger(round) || !isValidId(submitId)) {
+    // epoch がない submit（この機能より前の画面）はリセット前の 0 とみなす
+    const epoch = msg.epoch ?? 0;
+    if (!Number.isSafeInteger(round) || !isValidId(submitId) || !Number.isSafeInteger(epoch)) {
       return this.sendError(ws, "bad_request");
     }
+    // リセット前の問題への回答（リセットと行き違った送信や、その遅れた再送）は、新しい問題に入れない。
+    // 画面はリセットの state で送信中を片づけているので、この応答では何も出さない
+    if (epoch !== this.epoch()) return this.sendError(ws, "stale_epoch");
     // 2. 入力検証（FR-14）
     const answer = cleanAnswer(msg.answer);
     if (answer === null) return this.sendError(ws, "invalid_answer");
@@ -743,6 +757,35 @@ export class Room extends DurableObject<Env> {
     this.broadcast({ participants: true, admins: true });
   }
 
+  /**
+   * 問題のリセット: すべての問題の回答・正誤（answers）・受理済みの submitId・画像を消し、第1問（受付中）から始める。
+   * 参加者・roomId・主催者トークン・送り直しの設定・有効期限（created_at・last_activity_at・alarm）は残す。
+   * epoch を 1 増やし、リセット前の submit を受け付けないようにする。answers の seq は AUTOINCREMENT なので
+   * 番号は戻らず、リセット前の画面からの set_mark が新しい回答に当たることはない
+   */
+  private handleResetRounds(): void {
+    this.ensureImageTable();
+    this.ctx.storage.transactionSync(() => {
+      // 画像の rev はリセットのあとも戻さない（GET の ?v=rev は 1 年 immutable でキャッシュさせているため）
+      const { maxRev } = this.sql
+        .exec<{ maxRev: number }>("SELECT COALESCE(MAX(rev), 0) AS maxRev FROM round_images")
+        .one();
+      this.setMeta("image_rev_floor", String(Math.max(this.imageRevFloor(), maxRev)));
+      this.sql.exec("DELETE FROM answers");
+      this.sql.exec("DELETE FROM submit_ids");
+      this.sql.exec("DELETE FROM round_images");
+      this.sql.exec("DELETE FROM questions");
+      this.sql.exec("INSERT INTO questions (round, status, created_at) VALUES (1, 'open', ?)", Date.now());
+      this.setMeta("current_round", "1");
+      this.setMeta("epoch", String(this.epoch() + 1));
+    });
+    // 主催者の全接続の表示中の問題を第1問に戻す（次の問題へ進めたときと同じ）
+    for (const s of this.authedSockets("admin")) {
+      s.serializeAttachment({ ...getAttachment(s), viewRound: 1 });
+    }
+    this.broadcast({ participants: true, admins: true });
+  }
+
   private handleGetRound(ws: WebSocket, att: Attachment, msg: Msg): void {
     const round = msg.round;
     if (!Number.isSafeInteger(round)) return this.sendError(ws, "bad_request");
@@ -759,6 +802,7 @@ export class Room extends DurableObject<Env> {
 
   /** 参加者 state のうち接続によらない部分（配信 1 回につき 1 度だけ計算する） */
   private sharedParticipantView(): {
+    epoch: number;
     allowResubmit: boolean;
     question: Question;
     image: RoundImage | null;
@@ -766,6 +810,7 @@ export class Room extends DurableObject<Env> {
   } {
     const question = this.currentQuestion();
     return {
+      epoch: this.epoch(),
       allowResubmit: this.allowResubmit(),
       question,
       image: this.imageOf(question.round),
@@ -793,6 +838,7 @@ export class Room extends DurableObject<Env> {
     const state: ParticipantState = {
       type: "state",
       roomId: this.roomIdValue(),
+      epoch: shared.epoch,
       allowResubmit: shared.allowResubmit,
       me: me ? { pid: me.pid, name: me.name } : null,
       question: shared.question,
@@ -827,6 +873,7 @@ export class Room extends DurableObject<Env> {
     return {
       type: "state",
       roomId: this.roomIdValue(),
+      epoch: this.epoch(),
       allowResubmit: this.allowResubmit(),
       currentRound: current.round,
       rounds,
@@ -997,6 +1044,16 @@ export class Room extends DurableObject<Env> {
 
   private allowResubmit(): boolean {
     return this.getMeta("allow_resubmit") === "1";
+  }
+
+  /** 問題のリセットの世代番号。meta になければ（リセットしていない・この機能より前のルーム）0 */
+  private epoch(): number {
+    return Number(this.getMeta("epoch") ?? "0");
+  }
+
+  /** 新しく置く画像の rev はこの次から（リセット前の最大の rev。meta になければ 0） */
+  private imageRevFloor(): number {
+    return Number(this.getMeta("image_rev_floor") ?? "0");
   }
 
   private currentQuestion(): Question {

@@ -157,7 +157,12 @@ export function Board({
           </button>
         </div>
         {/* 問題切替の行の下（PC では回答数と同じ行の左） */}
-        <RoundImagePanel key={state.viewRound} state={state} adminToken={adminToken} connected={connected} />
+        <RoundImagePanel
+          key={`${state.epoch}:${state.viewRound}`}
+          state={state}
+          adminToken={adminToken}
+          connected={connected}
+        />
       </div>
       <h2 class="visually-hidden">回答一覧</h2>
       <div class="list-slot">

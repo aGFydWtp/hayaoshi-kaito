@@ -55,7 +55,15 @@ export function App({ roomId }: { roomId: string | null }) {
   else {
     const mode = s.editing ? "edit" : "new";
     const initial = s.draft ?? (s.editing && state.myAnswer ? state.myAnswer.answer : "");
-    content = <AnswerForm key={`answer:${state.question.round}:${mode}`} session={s} state={state} initial={initial} />;
+    // 問題のリセット（epoch が変わる）でも、次の問題へ進んだときと同じく入力欄を空にして作り直す
+    content = (
+      <AnswerForm
+        key={`answer:${state.epoch}:${state.question.round}:${mode}`}
+        session={s}
+        state={state}
+        initial={initial}
+      />
+    );
   }
 
   return (
