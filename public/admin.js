@@ -206,7 +206,7 @@ function render() {
     el("div", { className: "list-bar" }, [
       el("div", { className: "list-title" }, [
         el("h2", { className: "round-title desk-visible" }, roundLabel(state.viewRound)),
-        el("h3", { text: "回答一覧（サーバー到着順）" }),
+        el("h3", { text: "回答一覧" }),
       ]),
       el("span", { className: "count" }, ["回答数: ", el("span", { className: "num", text: viewing?.answerCount ?? 0 })]),
     ]),

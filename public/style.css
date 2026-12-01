@@ -287,17 +287,6 @@ main > .error,
 .create-result { gap: 18px; }
 .result-grid,
 .result-panel { display: flex; flex-direction: column; gap: 18px; }
-.warning {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 2px solid var(--accent);
-  border-radius: 4px;
-  background: var(--surface);
-  font-weight: 700;
-}
-.warning svg { flex-shrink: 0; margin-top: 3px; color: var(--accent); }
 
 /* ------------------------------------------------------------------
  * QR コード
@@ -762,7 +751,6 @@ li.mine .who .name { color: var(--ink); font-weight: 700; }
     border-radius: 6px;
     background: var(--surface);
   }
-  body:not(.admin) .result-panel .warning { padding: 14px 16px; font-size: 20px; }
   body:not(.admin) #open-admin { align-self: flex-end; max-width: 340px; min-height: 60px; font-size: 20px; }
 }
 

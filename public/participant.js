@@ -312,7 +312,7 @@ function renderResults() {
   return [
     roundTitle({ compact: true, badge: el("p", { className: "badge published", text: "公開済み" }) }),
     el("div", { className: "list-head" }, [
-      el("h3", { text: "全回答（サーバー到着順）" }),
+      el("h3", { text: "全回答" }),
       el("span", { className: "col desk-only", text: "順位", attrs: { "aria-hidden": "true" } }),
       el("span", { className: "col desk-only", text: "名前", attrs: { "aria-hidden": "true" } }),
       el("span", { className: "col desk-only", text: "回答", attrs: { "aria-hidden": "true" } }),
