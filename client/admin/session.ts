@@ -61,6 +61,13 @@ export class AdminSession {
     this.onChange();
   }
 
+  /** 切れたと知らせたが同じ接続が生きていた（offline の誤報）。認証済みの接続のままなので操作を戻す */
+  onRestored(): void {
+    this.status = null;
+    this.connected = this.state !== null && this.fatal === null;
+    this.onChange();
+  }
+
   onFatal(text: string): void {
     this.fatal = text;
     this.connected = false;

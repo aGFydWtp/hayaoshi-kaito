@@ -18,6 +18,11 @@ export function useRoomConnection<S>(roomId: string | null, handlers: Connection
       onOpen: (send) => latest.current.onOpen(send),
       onMessage: (msg, send) => latest.current.onMessage(msg, send),
       onStatus: (text) => latest.current.onStatus?.(text),
+      onRestored: () => {
+        const h = latest.current;
+        if (h.onRestored) h.onRestored();
+        else h.onStatus?.(null);
+      },
       onFatal: (text) => latest.current.onFatal(text),
     });
     connection.current = conn;

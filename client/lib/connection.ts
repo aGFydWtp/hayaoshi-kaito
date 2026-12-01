@@ -19,6 +19,12 @@ const LIVENESS_TIMEOUT_MS = 10000;
 const CONNECT_TIMEOUT_MS = 15000;
 /** 応答がなく切れたとみなしたときに自分で閉じる切断コード（再接続する） */
 const DEAD_CLOSE_CODE = 4000;
+/** offline イベントのあと、確かめの ping に応答がなければ切れたとみなすまでの時間 */
+const OFFLINE_PROBE_TIMEOUT_MS = 3000;
+/** 再接続の待ち時間の上限。端末がオフラインの間はこの間隔でだけ試す（online で待たずに再接続する） */
+const MAX_RETRY_DELAY_MS = 30000;
+/** 切れていることを知らせる表示 */
+const RECONNECTING_TEXT = "接続が切れました。再接続しています…";
 
 export type Send = (data: ClientMessage) => boolean;
 
@@ -28,6 +34,11 @@ export interface ConnectionHandlers<S> {
   onMessage(msg: S, send: Send): void;
   /** 接続状態の表示。null なら消す */
   onStatus?(text: string | null): void;
+  /**
+   * offline イベントで切れたと知らせたが、同じ接続が生きていた（誤報）。知らせを消して操作を戻す。
+   * 渡さなければ onStatus(null) を呼ぶ
+   */
+  onRestored?(): void;
   /** 再接続しない切断 */
   onFatal(text: string): void;
 }
@@ -46,6 +57,8 @@ function isFatal(code: number): code is FatalCloseCode {
  * WebSocket 接続を管理する。切断時は指数バックオフで再接続する。
  * 接続中は定期的に ping を送り、応答がなければ（半開きの接続）切れたとみなして再接続する。
  * 画面の復帰（visibilitychange / pageshow）とネットワーク復帰（online）では接続を確かめ直す。
+ * 端末がオフラインになったら（offline）すぐに切れたと知らせ、短い期限の ping で接続を確かめる。
+ * 応答があれば誤報として知らせを消し、なければ切れたとみなして再接続の手順へ進む。
  */
 export function createConnection<S>(roomId: string, handlers: ConnectionHandlers<S>): Connection {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
@@ -56,6 +69,7 @@ export function createConnection<S>(roomId: string, handlers: ConnectionHandlers
   let retryTimer: ReturnType<typeof setTimeout> | null = null; // 再接続待ちのタイマー（待っていなければ null）
   let pingTimer: ReturnType<typeof setInterval> | null = null; // ping を送る interval
   let livenessTimer: ReturnType<typeof setTimeout> | null = null; // 応答待ちの期限（待っていなければ null）
+  let probingOffline = false; // offline イベントのあと、確かめの ping の応答を待っている
 
   function send(data: ClientMessage): boolean {
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -79,6 +93,10 @@ export function createConnection<S>(roomId: string, handlers: ConnectionHandlers
     livenessTimer = null;
   }
 
+  function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+  }
+
   function ping(): void {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     try {
@@ -93,13 +111,15 @@ export function createConnection<S>(roomId: string, handlers: ConnectionHandlers
     if (pingTimer !== null) clearInterval(pingTimer);
     pingTimer = null;
     clearLiveness();
+    probingOffline = false;
     if (retryTimer !== null) clearTimeout(retryTimer);
     retryTimer = null;
   }
 
   function open(): void {
     stopTimers();
-    handlers.onStatus?.("接続中…");
+    // 端末がオフラインなら、つながるまで切れていると知らせる
+    handlers.onStatus?.(isOffline() ? RECONNECTING_TEXT : "接続中…");
     const socket = new WebSocket(url);
     ws = socket;
     // 接続が確立しないまま止まった場合も、期限で諦めて再接続する
@@ -116,6 +136,12 @@ export function createConnection<S>(roomId: string, handlers: ConnectionHandlers
       if (socket !== ws) return;
       // 何か届けば接続は生きている
       clearLiveness();
+      if (probingOffline) {
+        // offline イベントは誤報だった。同じ接続のまま知らせを消す
+        probingOffline = false;
+        if (handlers.onRestored) handlers.onRestored();
+        else handlers.onStatus?.(null);
+      }
       if (ev.data === HEARTBEAT_PONG) return;
       let msg: S;
       try {
@@ -143,9 +169,11 @@ export function createConnection<S>(roomId: string, handlers: ConnectionHandlers
     }
     // 1008（送信過多など）で切られたときは数秒あけてから再接続する
     const base = code === 1008 ? 4000 : 500;
-    const delay = Math.min(30000, base * 2 ** attempt) * (0.5 + Math.random() / 2);
+    const backoff = Math.min(MAX_RETRY_DELAY_MS, base * 2 ** attempt) * (0.5 + Math.random() / 2);
+    // オフラインの間は試しても失敗するので間隔をあける（online で待たずに再接続する）
+    const delay = isOffline() ? MAX_RETRY_DELAY_MS : backoff;
     attempt++;
-    handlers.onStatus?.("接続が切れました。再接続しています…");
+    handlers.onStatus?.(RECONNECTING_TEXT);
     retryTimer = setTimeout(reconnectNow, delay);
   }
 
@@ -197,7 +225,27 @@ export function createConnection<S>(roomId: string, handlers: ConnectionHandlers
     if (document.visibilityState === "visible") onResume();
   }
 
+  /**
+   * 端末がオフラインになった。ハートビートの期限を待たずにすぐ知らせ、短い期限の ping で接続を確かめる。
+   * 再接続を待っている間・接続中は、知らせだけ出して今の手順を続ける
+   */
+  function onOffline(): void {
+    if (stopped) return;
+    handlers.onStatus?.(RECONNECTING_TEXT);
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    probingOffline = true;
+    // 既に待っている期限（25 秒ごとの ping の 10 秒）より短い期限で確かめ直す
+    clearLiveness();
+    try {
+      ws.send(HEARTBEAT_PING);
+    } catch {
+      // 送れなければ期限切れで切断扱いになる
+    }
+    armLiveness(OFFLINE_PROBE_TIMEOUT_MS);
+  }
+
   window.addEventListener("online", onResume);
+  window.addEventListener("offline", onOffline);
   window.addEventListener("pageshow", onResume);
   document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -209,6 +257,7 @@ export function createConnection<S>(roomId: string, handlers: ConnectionHandlers
       stopped = true;
       stopTimers();
       window.removeEventListener("online", onResume);
+      window.removeEventListener("offline", onOffline);
       window.removeEventListener("pageshow", onResume);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       const socket = ws;

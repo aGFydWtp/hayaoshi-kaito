@@ -38,6 +38,7 @@ export function App({ roomId, adminToken }: Props) {
     onOpen: (sendFn) => s.onOpen(adminToken, sendFn),
     onMessage: (msg) => s.onMessage(msg),
     onStatus: (text) => s.onStatus(text),
+    onRestored: () => s.onRestored(),
     onFatal: (text) => s.onFatal(text),
   });
   s.attach(send);
