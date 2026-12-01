@@ -57,7 +57,7 @@ async function setup() {
 describe("最終順位の発表", () => {
   it("発表すると参加者の state に順位が入る（順位・同率・名前・自分の行だけで、問ごとの順位や内訳は入らない）", async () => {
     const { admin, a, b, c } = await setup();
-    admin.send({ type: "announce_ranking", epoch: 0 });
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
     const ast = await admin.expect("state");
     expect(ast.rankingAnnounced).toBe(true);
 
@@ -97,7 +97,7 @@ describe("最終順位の発表", () => {
 
   it("「次の問題」で発表が消え、参加者は回答の画面（順位なしの state）に戻る", async () => {
     const { roomId, admin, a } = await setup();
-    admin.send({ type: "announce_ranking", epoch: 0 });
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
     await admin.expect("state");
     expect((await a.expect("state")).ranking).toBeDefined();
 
@@ -115,7 +115,7 @@ describe("最終順位の発表", () => {
 
   it("問題のリセットで発表が消える", async () => {
     const { admin, a } = await setup();
-    admin.send({ type: "announce_ranking", epoch: 0 });
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
     await admin.expect("state");
     await a.expect("state");
 
@@ -130,7 +130,7 @@ describe("最終順位の発表", () => {
 
   it("主催者以外は発表できない（参加者は unauthorized、hello の前は切断）", async () => {
     const { roomId, admin, a } = await setup();
-    a.send({ type: "announce_ranking", epoch: 0 });
+    a.send({ type: "announce_ranking", round: 1, epoch: 0 });
     await a.expectError("unauthorized");
     a.send({ type: "watch_ranking", watching: true });
     await a.expectError("unauthorized");
@@ -139,7 +139,7 @@ describe("最終順位の発表", () => {
       expect(s.storage.sql.exec("SELECT 1 FROM meta WHERE key = 'ranking_announced'").toArray()).toHaveLength(0);
     });
     const anon = await TestClient.connect(roomId);
-    anon.send({ type: "announce_ranking", epoch: 0 });
+    anon.send({ type: "announce_ranking", round: 1, epoch: 0 });
     expect((await anon.waitClose()).code).toBe(1008);
     admin.close();
     a.close();
@@ -147,7 +147,7 @@ describe("最終順位の発表", () => {
 
   it("発表中に判定を変えると、順位を計算し直して参加者に配る", async () => {
     const { admin, a, st } = await setup();
-    admin.send({ type: "announce_ranking", epoch: 0 });
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
     await admin.expect("state");
     await a.expect("state");
 
@@ -165,7 +165,7 @@ describe("最終順位の発表", () => {
 
   it("発表中の名前の変更・参加も、順位に入れて参加者に配る", async () => {
     const { roomId, admin, a, b } = await setup();
-    admin.send({ type: "announce_ranking", epoch: 0 });
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
     await admin.expect("state");
     await a.expect("state");
     await b.expect("state");
@@ -193,7 +193,7 @@ describe("最終順位の発表", () => {
     const { adminToken, roomId } = await createRoom();
     const admin = await TestClient.admin(roomId, adminToken);
     const p = await TestClient.joined(roomId, "c-none", "P");
-    admin.send({ type: "announce_ranking", epoch: 0 });
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
     expect((await admin.expect("state")).rankingAnnounced).toBe(false);
     expect(await p.sync()).toEqual([]);
 
@@ -206,15 +206,138 @@ describe("最終順位の発表", () => {
     admin.send({ type: "publish", round: 1, epoch: 1 });
     await admin.expect("state");
     await p.expect("state");
-    admin.send({ type: "announce_ranking", epoch: 0 });
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
+    expect((await admin.expect("state")).rankingAnnounced).toBe(false);
+    admin.send({ type: "announce_ranking", epoch: 1 });
+    await admin.expectError("bad_request");
+    admin.send({ type: "announce_ranking", round: 2, epoch: 1 });
     expect((await admin.expect("state")).rankingAnnounced).toBe(false);
     expect(await p.sync()).toEqual([]);
     admin.close();
     p.close();
   });
+
+  it("受付中の問題があるときは発表しない（現在の問題が公開済みで round が一致するときだけ）", async () => {
+    const { roomId, adminToken, admin, a, b } = await setup();
+    // 第2問（受付中）に進む。公開済みの第1問はあるが、受付中なので発表しない
+    admin.send({ type: "next_question", fromRound: 1, epoch: 0 });
+    await admin.expect("state");
+    await a.expect("state");
+    await b.expect("state");
+    for (const round of [1, 2]) {
+      admin.send({ type: "announce_ranking", round, epoch: 0 });
+      const st = await admin.expect("state");
+      expect(st.rankingAnnounced).toBe(false);
+      expect(st.currentRound).toBe(2);
+    }
+    expect(await a.sync()).toEqual([]);
+    // 受付中の第2問に回答できる
+    await submit(a, 2, "第2問", "s-a2");
+    await admin.expect("state");
+
+    // 第2問を公開すれば、round 2 で発表できる（古い round 1 では何もしない）。
+    // 送信の回数の制限にかからないよう、別の主催者の接続から操作する
+    const admin2 = await TestClient.admin(roomId, adminToken);
+    admin2.send({ type: "publish", round: 2, epoch: 0 });
+    await admin2.expect("state");
+    await a.expect("state");
+    admin2.send({ type: "announce_ranking", round: 1, epoch: 0 });
+    expect((await admin2.expect("state")).rankingAnnounced).toBe(false);
+    admin2.send({ type: "announce_ranking", round: 2, epoch: 0 });
+    expect((await admin2.expect("state")).rankingAnnounced).toBe(true);
+    expect(((await a.expect("state")).ranking as { rounds: number[] }).rounds).toEqual([1, 2]);
+    admin.close();
+    admin2.close();
+    a.close();
+    b.close();
+  });
+
+  it("発表中でも、未公開の問題への判定は参加者に配らない（公開済みの問題への判定だけ配る）", async () => {
+    const { admin, a, b, st } = await setup();
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
+    await admin.expect("state");
+    await a.expect("state");
+    await b.expect("state");
+    // 発表中に次の問題へ進むと発表は消えるので、ここでは公開済みの第1問の判定だけを確かめる。
+    // 未公開の問題の判定は、次の問題で発表が消えたあとでしか起きないので、meta を戻して再現する
+    admin.send({ type: "next_question", fromRound: 1, epoch: 0 });
+    await admin.expect("state");
+    await a.expect("state");
+    await b.expect("state");
+    await submit(b, 2, "第2問", "s-b2");
+    const st2 = await admin.expect("state");
+    await runInDurableObject(env.ROOM.getByName(st.roomId as string), (_i, s) => {
+      s.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('ranking_announced', '1')");
+    });
+    admin.send({ type: "set_mark", seq: seqOf(st2, "B"), mark: "correct", epoch: 0 });
+    await admin.expect("state");
+    expect(await a.sync()).toEqual([]);
+    // 公開済みの第1問の判定は、発表中なので配る（順位が変わりうる）
+    admin.send({ type: "set_mark", seq: seqOf(st, "C"), mark: "correct", epoch: 0 });
+    await admin.expect("state");
+    expect((await a.expect("state")).ranking).toBeDefined();
+    admin.close();
+    a.close();
+    b.close();
+  });
 });
 
 describe("主催者の順位ページ（watch_ranking）", () => {
+  it("watch_ranking: false にすると、その接続の state から ranking が消える（ほかの接続は見たまま）", async () => {
+    const { roomId, adminToken, admin } = await setup();
+    const other = await TestClient.admin(roomId, adminToken);
+    admin.send({ type: "watch_ranking", watching: true });
+    expect((await admin.expect("state")).ranking).toBeDefined();
+    other.send({ type: "watch_ranking", watching: true });
+    expect((await other.expect("state")).ranking).toBeDefined();
+    admin.send({ type: "watch_ranking", watching: false });
+    expect((await admin.expect("state")).ranking).toBeUndefined();
+    // 以後の配信でも入らない（見ている接続には入る）
+    admin.send({ type: "set_settings", allowResubmit: true });
+    expect((await admin.expect("state")).ranking).toBeUndefined();
+    expect((await other.expect("state")).ranking).toBeDefined();
+    admin.close();
+    other.close();
+  });
+
+  it("順位は、順位を変えうる操作（判定・公開・名前の変更・参加・リセット）のときだけ作り直す", async () => {
+    const { roomId, admin, a, st } = await setup();
+    const stub = env.ROOM.getByName(roomId);
+    admin.send({ type: "watch_ranking", watching: true });
+    await admin.expect("state");
+    const mark = () =>
+      runInDurableObject(stub, (instance) => {
+        const r = (instance as unknown as { rankingCache: object | null }).rankingCache;
+        if (r) (r as { marker?: boolean }).marker = true;
+        return r !== null;
+      });
+    const marked = () =>
+      runInDurableObject(
+        stub,
+        (instance) =>
+          (instance as unknown as { rankingCache: { marker?: boolean } | null }).rankingCache?.marker === true,
+      );
+    expect(await mark()).toBe(true);
+    // 順位を変えない操作（設定・受付中の問題への送信）では作り直さない
+    admin.send({ type: "set_settings", allowResubmit: true });
+    await admin.expect("state");
+    await a.expect("state");
+    admin.send({ type: "next_question", fromRound: 1, epoch: 0 });
+    await admin.expect("state");
+    await a.expect("state");
+    await submit(a, 2, "第2問", "s-cache");
+    await admin.expect("state");
+    expect(await marked()).toBe(true);
+    // 判定で作り直す
+    admin.send({ type: "set_mark", seq: seqOf(st, "C"), mark: "correct", epoch: 0 });
+    await admin.expect("state");
+    expect(await marked()).toBe(false);
+    admin.close();
+    a.close();
+  });
+});
+
+describe("主催者の順位ページ（watch_ranking）の配信", () => {
   it("見ている接続にだけ、問ごとの順位を含む順位を state で送り、判定・公開・名前の変更・参加・リセットのたびに送り直す", async () => {
     const { roomId, adminToken, admin, a, st } = await setup();
     const watcher = await TestClient.admin(roomId, adminToken);

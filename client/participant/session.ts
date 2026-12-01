@@ -223,7 +223,8 @@ export class ParticipantSession {
     if (this.pending) return "pending";
     if (!this.state.me) return "name";
     // 主催者が最終順位を発表している間は順位を出す（次の問題・問題のリセットで発表が消えると回答の画面に戻る）
-    if (this.state.ranking) return "ranking";
+    // 念のため、現在の問題が受付中なら回答の画面を優先する（サーバーは公開済みのときだけ発表する）
+    if (this.state.ranking && this.state.question.status === "published") return "ranking";
     if (this.state.question.status === "published") return "results";
     if (this.state.myAnswer && !this.editing) return "submitted";
     return "answer";

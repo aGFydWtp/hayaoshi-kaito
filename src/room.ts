@@ -167,6 +167,11 @@ export class Room extends DurableObject<Env> {
   private imageUploads: number[] = [];
   /** round_images の表を作ったか（この機能より前に作られたルームには表がないので、最初に使うときに作る） */
   private imageTableReady = false;
+  /**
+   * 最終順位の控え（メモリ上のみ。ハイバネーションで消えてよい）。順位を変えうる操作（判定・公開・名前の変更・
+   * 参加・リセット・失効）で捨て、次に要るときに 1 度だけ計算し直す（受付中の問題への送信などでは作り直さない）
+   */
+  private rankingCache: Ranking | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -536,6 +541,7 @@ export class Room extends DurableObject<Env> {
     this.buckets.clear();
     this.imageUploads = [];
     this.imageTableReady = false;
+    this.rankingCache = null;
   }
 
   // ------------------------------------------------------------------
@@ -640,6 +646,7 @@ export class Room extends DurableObject<Env> {
         Date.now(),
       )
       .one();
+    this.rankingCache = null;
     const next: Attachment = { ...att, pid: row.id };
     ws.serializeAttachment(next);
     this.send(ws, this.participantState(next, this.sharedParticipantView()));
@@ -657,6 +664,7 @@ export class Room extends DurableObject<Env> {
     if (this.isNameTaken(normalized, att.pid)) return this.sendError(ws, "name_taken");
 
     this.sql.exec("UPDATE participants SET name = ?, normalized_name = ? WHERE id = ?", name, normalized, att.pid);
+    this.rankingCache = null;
     const shared = this.sharedParticipantView();
     this.send(ws, this.participantState(att, shared));
     this.send(ws, { type: "ack", for: "rename" });
@@ -785,6 +793,7 @@ export class Room extends DurableObject<Env> {
       Date.now(),
       current.round,
     );
+    this.rankingCache = null;
     this.broadcast({ participants: true, admins: true });
   }
 
@@ -816,13 +825,22 @@ export class Room extends DurableObject<Env> {
     if (!Number.isSafeInteger(seq) || !(mark === "correct" || mark === "wrong" || mark === null)) {
       return this.sendError(ws, "bad_request");
     }
-    const row = this.sql.exec<{ round: number }>("SELECT round FROM answers WHERE seq = ?", seq as number).toArray()[0];
+    const row = this.sql
+      .exec<{ round: number; status: QuestionStatus }>(
+        "SELECT a.round AS round, q.status AS status FROM answers a JOIN questions q ON q.round = a.round WHERE a.seq = ?",
+        seq as number,
+      )
+      .toArray()[0];
     if (!row) return this.sendError(ws, "not_found");
     this.sql.exec("UPDATE answers SET mark = ? WHERE seq = ?", mark, seq as number);
+    // 順位は公開済みの問題だけで数えるので、受付中の問題の判定では変わらない
+    if (row.status === "published") this.rankingCache = null;
     const current = this.currentQuestion();
-    // 受付中の問題の正誤は参加者に送らない（FR-21）。発表中は順位が変わりうるので送る（順位は公開済みの問題だけで数える）
+    // 受付中の問題の正誤は参加者に送らない（FR-21）。発表中は、公開済みの問題の判定なら順位が変わりうるので送る
     this.broadcast({
-      participants: (current.status === "published" && row.round === current.round) || this.rankingAnnounced(),
+      participants:
+        (current.status === "published" && row.round === current.round) ||
+        (row.status === "published" && this.rankingAnnounced()),
       admins: true,
     });
   }
@@ -847,6 +865,7 @@ export class Room extends DurableObject<Env> {
         .exec<{ maxRev: number }>("SELECT COALESCE(MAX(rev), 0) AS maxRev FROM round_images")
         .one();
       this.setMeta("image_rev_floor", String(Math.max(this.imageRevFloor(), maxRev)));
+      this.rankingCache = null;
       this.sql.exec("DELETE FROM answers");
       this.sql.exec("DELETE FROM submit_ids");
       this.sql.exec("DELETE FROM round_images");
@@ -866,8 +885,11 @@ export class Room extends DurableObject<Env> {
   /** 最終順位を参加者に発表する。公開済みの問題がなければ何もしない（epoch は publish などと同じ扱い） */
   private handleAnnounceRanking(ws: WebSocket, msg: Msg): void {
     if (this.rejectStaleAdminOp(ws, msg)) return;
-    const published = this.sql.exec("SELECT 1 FROM questions WHERE status = 'published' LIMIT 1").toArray().length;
-    if (!published) {
+    if (!Number.isSafeInteger(msg.round)) return this.sendError(ws, "bad_request");
+    // 発表できるのは、現在の問題を公開したあとだけ（受付中の問題があるうちに発表すると、参加者が回答できなくなる）。
+    // 状態と合わない要求は何もせず最新の state を返す（next_question の fromRound と同じ）
+    const current = this.currentQuestion();
+    if (msg.round !== current.round || current.status !== "published") {
       this.send(ws, this.adminState(getAttachment(ws)));
       return;
     }
@@ -972,8 +994,7 @@ export class Room extends DurableObject<Env> {
     return state;
   }
 
-  /** ranking は配信 1 回のうちで順位を 1 度だけ計算するために渡す（なければここで計算する） */
-  private adminState(att: Attachment, ranking?: () => Ranking): AdminState {
+  private adminState(att: Attachment): AdminState {
     const current = this.currentQuestion();
     const rounds = this.sql
       .exec<{ round: number; status: QuestionStatus; answerCount: number }>(
@@ -1002,12 +1023,17 @@ export class Room extends DurableObject<Env> {
       })),
       image: this.imageOf(viewRound),
       rankingAnnounced: this.rankingAnnounced(),
-      ...(att.watchRanking ? { ranking: (ranking ?? (() => this.roomRanking()))() } : {}),
+      ...(att.watchRanking ? { ranking: this.roomRanking() } : {}),
     };
   }
 
-  /** ルームの最終順位（公開済みの問題・全参加者・今の名前） */
+  /** ルームの最終順位（公開済みの問題・全参加者・今の名前）。控えがあればそれを返す */
   private roomRanking(): Ranking {
+    this.rankingCache ??= this.computeRoomRanking();
+    return this.rankingCache;
+  }
+
+  private computeRoomRanking(): Ranking {
     const participants = this.sql
       .exec<{ pid: number; name: string }>("SELECT id AS pid, name FROM participants ORDER BY id")
       .toArray();
@@ -1079,17 +1105,12 @@ export class Room extends DurableObject<Env> {
 
   private broadcast(targets: BroadcastTargets): void {
     let shared: ReturnType<Room["sharedParticipantView"]> | null = null;
-    let ranking: Ranking | null = null;
-    const rankingOnce = () => {
-      ranking ??= shared?.ranking ?? this.roomRanking();
-      return ranking;
-    };
     for (const s of this.ctx.getWebSockets()) {
       if (s === targets.except || s.readyState !== WebSocket.OPEN) continue;
       const att = getAttachment(s);
       if (!att.authed) continue;
       if (att.role === "admin" && (targets.admins === true || (targets.admins === "ranking" && att.watchRanking))) {
-        this.send(s, this.adminState(att, rankingOnce));
+        this.send(s, this.adminState(att));
       } else if (att.role === "participant" && targets.participants) {
         shared ??= this.sharedParticipantView();
         this.send(s, this.participantState(att, shared));

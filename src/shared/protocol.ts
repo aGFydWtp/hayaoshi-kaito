@@ -113,10 +113,11 @@ export type AdminMessage =
   /** 問題のリセット: すべての問題の回答・正誤・画像を消して第1問（受付中）から始める。参加者・ルーム・設定は残す */
   | { type: "reset_rounds" }
   /**
-   * 最終順位を参加者に発表する（公開済みの問題がなければ何もしない）。発表は「次の問題」と問題のリセットで消える。
+   * 最終順位を参加者に発表する。現在の問題が公開済みで round が一致するときだけ発表し、合わなければ何もせずに
+   * 最新の state を返す（受付中の問題があるうちは発表しない）。発表は「次の問題」と問題のリセットで消える。
    * epoch は publish などと同じ扱い
    */
-  | { type: "announce_ranking"; epoch: number }
+  | { type: "announce_ranking"; round: number; epoch: number }
   /** 順位ページを開いた・閉じた。開いている接続の state にだけ ranking（問ごとの順位を含む）を入れる */
   | { type: "watch_ranking"; watching: boolean };
 

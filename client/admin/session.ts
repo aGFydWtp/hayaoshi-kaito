@@ -156,7 +156,7 @@ export class AdminSession {
   /** 最終順位を参加者に発表する */
   announceRanking(): void {
     if (!this.state) return;
-    this.send({ type: "announce_ranking", epoch: this.state.epoch });
+    this.send({ type: "announce_ranking", round: this.state.currentRound, epoch: this.state.epoch });
   }
 
   /** 送り直しの設定。送れなかったときは表示をサーバーの値に戻す（state 受信で確定する） */

@@ -36,6 +36,8 @@ export function RankingPage({
   const current = state.rounds.find((r) => r.round === state.currentRound);
   const hasRounds = Boolean(ranking && ranking.rounds.length > 0);
   const announced = state.rankingAnnounced;
+  // 受付中の問題があるうちは発表できない（発表すると参加者がその問題に回答できなくなる）
+  const openRound = current?.status === "open" ? current.round : null;
 
   let summary = null;
   if (!ranking) summary = <p>集計中…</p>;
@@ -69,16 +71,22 @@ export function RankingPage({
           class="primary"
           type="button"
           aria-describedby="announce-hint"
-          disabled={!session.connected || !hasRounds || announced}
+          disabled={!session.connected || !hasRounds || announced || openRound !== null}
           onClick={() => session.announceRanking()}
         >
           {announced ? "発表中" : "参加者に発表"}
         </button>
-        <p id="announce-hint" class="hint-text">
-          <span>発表すると、参加者の画面にこの順位が出ます</span>
-          <span class="rk-sep">。</span>
-          <span>次の問題を始めると、参加者の画面は回答に戻ります</span>
-        </p>
+        {openRound !== null ? (
+          <p id="announce-hint" class="hint-text">
+            受付中の第{openRound}問を公開すると発表できます
+          </p>
+        ) : (
+          <p id="announce-hint" class="hint-text">
+            <span>発表すると、参加者の画面にこの順位が出ます</span>
+            <span class="rk-sep">。</span>
+            <span>次の問題を始めると、参加者の画面は回答に戻ります</span>
+          </p>
+        )}
       </div>
       {ranking && hasRounds && (
         <>

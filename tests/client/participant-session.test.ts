@@ -127,4 +127,13 @@ describe("参加者の状態: 問題のリセット", () => {
     expect(s.pending).toBeNull();
     expect(s.view).toBe("answer");
   });
+
+  it("最終順位は、現在の問題が公開済みのときだけ出す（受付中なら回答の画面を優先する）", () => {
+    const { s } = setup();
+    const ranking = { rounds: [1], rows: [{ rank: 1, tied: false, name: "Alice", mine: true }] };
+    s.onMessage(state({ question: { round: 1, status: "published" }, ranking }));
+    expect(s.view).toBe("ranking");
+    s.onMessage(state({ question: { round: 2, status: "open" }, ranking }));
+    expect(s.view).toBe("answer");
+  });
 });

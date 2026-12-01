@@ -47,12 +47,16 @@ export function computeRanking(
 ): Ranking {
   const rounds = [...new Set(publishedRounds)].sort((a, b) => a - b);
   const known = new Set(participants.map((p) => p.pid));
+  // 正解を問題ごとに 1 回で振り分けてから、問題ごとに seq の昇順に数える
+  const correctByRound = new Map<number, RankingAnswer[]>(rounds.map((round) => [round, []]));
+  for (const a of answers) {
+    if (a.mark !== "correct" || !known.has(a.pid)) continue;
+    correctByRound.get(a.round)?.push(a);
+  }
   /** round → pid → その問の順位 */
   const rankOf = new Map<number, Map<number, number>>();
-  for (const round of rounds) {
-    const correct = answers
-      .filter((a) => a.round === round && a.mark === "correct" && known.has(a.pid))
-      .sort((a, b) => a.seq - b.seq);
+  for (const [round, correct] of correctByRound) {
+    correct.sort((a, b) => a.seq - b.seq);
     rankOf.set(round, new Map(correct.map((a, i) => [a.pid, i + 1])));
   }
 

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { adminPath, createRoom, expectNoPageErrors, join, newDevice, submitAnswer, watchPage } from "./helpers";
-import { ParticipantClient } from "./host";
+import { HostClient, ParticipantClient } from "./host";
 
 // 最終順位: ヘッダの「順位」から開く順位ページ、ボードへの戻り方、参加者への発表
 
@@ -116,11 +116,18 @@ test("順位ページを開いて戻り、参加者に発表すると参加者�
     await expect(pp.getByLabel("回答", { exact: true })).toBeVisible();
     await expect(pp.locator(".my-rank")).toHaveCount(0);
 
-    // 発表は消えている（順位ページの発表ボタンはまた押せる）
+    // 発表は消えている。受付中の第2問があるあいだは発表できない
     await button.click();
     await expect(announce).toHaveText("参加者に発表");
-    await expect(announce).toBeEnabled();
+    await expect(announce).toBeDisabled();
+    await expect(page.locator("#announce-hint")).toHaveText("受付中の第2問を公開すると発表できます");
     await expect(page.locator(".hint-text", { hasText: "受付中の第2問は数えていません" })).toBeVisible();
+    // 第2問を公開すれば発表できる（この画面からは操作を続けて送ったので、回数の制限にかからないよう別の主催者の接続で公開する）
+    const host = await HostClient.connect(baseURL ?? "", roomId, adminToken);
+    clients.push(host);
+    await host.publish();
+    await expect(announce).toBeEnabled();
+    await expect(page.locator("#announce-hint")).toContainText("発表すると、参加者の画面にこの順位が出ます");
     expectNoPageErrors(pp);
   } finally {
     await p.context.close();
@@ -134,6 +141,7 @@ test("公開した問題がなければ、順位ページに知らせを出し�
   await rankingButton(page).click();
   await expect(page.getByText("まだ公開した問題がありません")).toBeVisible();
   await expect(page.locator("#announce-ranking")).toBeDisabled();
+  await expect(page.locator("#announce-hint")).toHaveText("受付中の第1問を公開すると発表できます");
   // もう一度押すとボードに戻る
   await rankingButton(page).click();
   await expect(page.locator(".count")).toHaveText("回答数: 0");
