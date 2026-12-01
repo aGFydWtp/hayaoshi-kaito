@@ -1,4 +1,5 @@
-// 共通処理。ユーザー入力は必ず textContent で描画し、innerHTML は使わない。
+// 主催者画面（admin.js・qr.js）の共通処理。トップ画面・参加者画面は client/lib/ の TypeScript を使う。
+// ユーザー入力は必ず textContent で描画し、innerHTML は使わない。
 
 /** 要素を作る。text は textContent で設定する */
 export function el(tag, opts = {}, children = []) {
@@ -270,13 +271,6 @@ function svgIcon(size, attrs, shapes) {
 }
 
 export const icons = {
-  /** 「送信しました」のチェック（大きさは CSS で決める） */
-  check: () => svgIcon(18, { "stroke-width": 2.25, "stroke-linecap": "square" }, [["path", { d: "M3 9.5l4 4 8-9" }]]),
-  info: () =>
-    svgIcon(16, { "stroke-width": 1.5 }, [
-      ["rect", { x: 1.75, y: 1.75, width: 12.5, height: 12.5, rx: 1 }],
-      ["path", { d: "M8 7v4.5M8 4.5v.5" }],
-    ]),
   /** 一覧の ○（28px） */
   maru: () => svgIcon(28, { "stroke-width": 3.5 }, [["circle", { cx: 14, cy: 14, r: 10 }]]),
   /** 一覧の ×（28px） */
@@ -302,11 +296,6 @@ export const icons = {
   batsuSmall: () =>
     svgIcon(22, { "stroke-width": 3, "stroke-linecap": "square" }, [["path", { d: "M5 5l12 12M17 5L5 17" }]]),
 };
-
-/** 「第N問」の N を等幅数字で表示する子要素の並び */
-export function roundLabel(round, suffix = "問") {
-  return ["第", el("span", { className: "num", text: round }), suffix];
-}
 
 /** 正誤マークのセル（○ / × / 未判定）。読み上げ用に aria-label を付ける */
 function markCell(mark) {
@@ -352,79 +341,4 @@ export function answersList(rows, { highlight, actions, className } = {}) {
   }
   if (rows.length === 0) list.append(el("li", { className: "empty", text: "まだ回答はありません" }));
   return list;
-}
-
-// ------------------------------------------------------------------
-// 文字数（サーバーの検証と同じ数え方）と残り文字数の表示
-// ------------------------------------------------------------------
-
-/** src/validation.ts の NAME_MAX / ANSWER_MAX と一致させる */
-export const NAME_MAX = 20;
-export const ANSWER_MAX = 200;
-
-/** cleanName（FR-9）と同じ整形後のコードポイント数: 制御文字は空白に、Cf は除去、前後の空白を除く */
-export function nameLength(value) {
-  return [
-    ...value
-      .replace(/\p{Cc}/gu, " ")
-      .replace(/\p{Cf}/gu, "")
-      .trim(),
-  ].length;
-}
-
-/** cleanAnswer（FR-14）と同じ整形後のコードポイント数 */
-export function answerLength(value) {
-  const cleaned = value
-    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
-    .replace(/[^\P{Cc}\n]/gu, " ")
-    .replace(/\n(?:[^\S\n]*\n){2,}/g, "\n\n")
-    .trim();
-  return [...cleaned].length;
-}
-
-/** 残量リングの円周（半径 10） */
-const RING_LENGTH = 2 * Math.PI * 10;
-
-/**
- * 入力欄の不正状態を読み上げ向けに示す: aria-invalid と、理由の要素への aria-describedby を付け外しする
- */
-export function setInvalid(input, invalid, describedById) {
-  if (invalid) {
-    input.setAttribute("aria-invalid", "true");
-    input.setAttribute("aria-describedby", describedById);
-  } else {
-    input.removeAttribute("aria-invalid");
-    input.removeAttribute("aria-describedby");
-  }
-}
-
-/**
- * 残り文字数の表示（X 風のリング。残り warn 文字以下で数値を出し、読み上げる）。
- * update(value) は上限以内なら true を返す（送信ボタンの有効・無効に使う）。
- * liveId は読み上げ用の文の要素の id（上限超過時に入力欄の aria-describedby から指す）
- */
-export function charCounter({ max, warn, length, liveId }) {
-  const bar = svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-bar" });
-  const ring = svgEl("svg", { class: "ring", viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, [
-    svgEl("circle", { cx: 12, cy: 12, r: 10, class: "ring-track" }),
-    bar,
-  ]);
-  const remainEl = el("span", { className: "counter-remain num", attrs: { "aria-hidden": "true" } });
-  // 残りわずかのときだけ内容が変わる（それ以外は空のまま）ので、打鍵ごとには読み上げない
-  const live = el("span", { className: "visually-hidden", attrs: { id: liveId, "aria-live": "polite" } });
-  const root = el("div", { className: "counter" }, [remainEl, ring, live]);
-  function update(value) {
-    const used = length(value);
-    const remain = max - used;
-    const near = remain <= warn;
-    const filled = (Math.min(used, max) / max) * RING_LENGTH;
-    bar.setAttribute("stroke-dasharray", `${filled.toFixed(2)} ${RING_LENGTH.toFixed(2)}`);
-    root.classList.toggle("warn", near);
-    root.classList.toggle("over", remain < 0);
-    remainEl.textContent = near ? `残り ${remain}` : "";
-    const message = !near ? "" : remain < 0 ? `${-remain} 文字超えています` : `あと ${remain} 文字`;
-    if (live.textContent !== message) live.textContent = message;
-    return remain >= 0;
-  }
-  return { root, update };
 }
