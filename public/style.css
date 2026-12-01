@@ -134,7 +134,6 @@ body[data-view="name"] .brand-mark { width: 24px; height: 24px; }
 .hero h1 { font-size: 36px; line-height: 1.1; letter-spacing: 0.02em; }
 body[data-view="name"] .site-header { padding-top: 56px; padding-bottom: 20px; }
 body[data-view="name"] .site-header h1 { font-size: 40px; line-height: 1.1; letter-spacing: 0.02em; }
-.lead { font-size: 18px; line-height: 1.6; }
 
 /* 参加者の名前変更フォーム（ヘッダの下） */
 .rename {
@@ -1036,14 +1035,13 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   body:not(.admin) .hero .brand { gap: 16px; }
   body:not(.admin) .hero .brand-mark { width: 32px; height: 32px; }
   body:not(.admin) .hero h1 { font-size: 52px; line-height: 1.05; }
-  body:not(.admin) .hero .lead { max-width: 34em; }
   body.top main { max-width: 1280px; padding: 0 48px 64px; }
 
   .desk-only { display: revert; }
   .mob-only { display: none; }
 
-  /* 作成ボタンの横に 24 時間の注意 */
-  .top-create { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; padding-top: 40px; }
+  /* 作成ボタンの下に 24 時間の注意 */
+  .top-create { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 40px; }
   .top-create #create { width: 340px; min-height: 60px; font-size: 20px; }
 
   /* 使い方: 3 列。主催者は手順 1・2 を左の列に積み、手順 3 の見本を右 2 列に広げる */
