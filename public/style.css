@@ -45,6 +45,9 @@
   --maru: #1f4fa8;
   --batsu: #c8341e;
   --disabled-bg: #ece8df;
+  /* 問題の画像の枠（画像の余白の色）・拡大表示の背景 */
+  --image-frame: #ece8df;
+  --viewer-backdrop: rgba(26, 26, 26, 0.92);
   /* BIZ UDPGothic は自前で配信する（@font-face は public/fonts/biz-udpgothic/biz-udpgothic.css。各 HTML で読み込む） */
   --font-ja: "BIZ UDPGothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
   /* ロゴの文字（ヘッダの h1）だけに使う */
@@ -692,6 +695,52 @@ input.url-line {
 /* 長い回答は小さめにして左寄せ */
 .my-answer.long { padding: 20px 16px 24px; font-size: 28px; letter-spacing: 0; text-align: left; }
 
+/* 問題の画像があるとき: 「送信」まで 1 画面に収まるよう、見出し・回答欄・自分の回答を小さくする
+ * （画像がないときの見た目は変えない） */
+.round-head.with-image { padding: 18px 16px 14px; }
+.round-head.with-image .round-title { font-size: 22px; }
+.round-head.with-image .round-title .num { font-size: 64px; }
+.answer-form.with-image { padding-top: 18px; }
+.answer-form.with-image .input-answer { height: 132px; }
+.section.with-image { padding-top: 18px; }
+.section.with-image .my-answer:not(.long) { padding: 20px 16px 24px; font-size: 36px; }
+
+/* ------------------------------------------------------------------
+ * 問題の画像（画像のボタン。参加者は「第N問」の下、主催者はサムネイル）
+ * ------------------------------------------------------------------ */
+
+.image-button {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 240px;
+  margin: 0;
+  padding: 6px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--image-frame);
+  cursor: zoom-in;
+}
+.image-button img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* 右下の拡大の印 */
+.image-expand {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.image-expand svg { width: 18px; height: 18px; }
+.image-button.thumb { height: 111px; padding: 4px; }
+.image-button.thumb .image-expand { right: 4px; bottom: 4px; width: 26px; height: 26px; }
+.image-button.thumb .image-expand svg { width: 14px; height: 14px; }
+
 /* ------------------------------------------------------------------
  * 回答一覧（参加者の公開後一覧・管理者の判定一覧）
  * ------------------------------------------------------------------ */
@@ -837,6 +886,17 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
 }
 .action-bar button { min-height: 52px; padding: 0 8px; letter-spacing: 0.04em; }
 
+/* 問題の画像（問題切替の行の下）。なければ「画像を追加」、あればサムネイルと差し替え・削除 */
+.board-bar { flex-wrap: wrap; row-gap: 12px; }
+.image-panel { flex: 1 0 100%; min-width: 0; }
+.image-add { min-height: 48px; gap: 8px; padding: 0 16px 0 14px; }
+.image-group { display: flex; gap: 12px; }
+.image-thumb { flex: 0 0 148px; }
+.image-actions { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; }
+.image-actions button { min-height: 48px; gap: 8px; padding: 0 12px; }
+.image-actions .image-delete { color: var(--accent); }
+.image-error { margin-top: 8px; }
+
 /* ルーム設定: 狭い画面では全画面ダイアログ、PC ではポップオーバー（同じ要素） */
 .settings {
   width: 100%;
@@ -911,6 +971,70 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   transform: translateY(-50%);
   pointer-events: none;
 }
+
+/* ------------------------------------------------------------------
+ * 画像の拡大表示（client/lib/RoundImage.tsx。参加者・主催者で共通）
+ * 閉じるボタンは置かず、画像の外のタップ・クリックか Esc で閉じる
+ * ------------------------------------------------------------------ */
+
+/* 開いている間は後ろのページをスクロールさせない */
+html.viewer-open { overflow: hidden; }
+
+.viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--viewer-backdrop);
+  color: var(--surface);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  /* 拡大・移動は画面で扱う（ブラウザの拡大・スクロールにしない） */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: zoom-out;
+}
+.viewer::backdrop { background: transparent; }
+.viewer:focus,
+.viewer:focus-visible { outline: none; }
+/* 画像を収める枠（狭い画面では画面いっぱい） */
+.viewer-frame {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.viewer-frame img {
+  display: block;
+  flex: none;
+  max-width: none;
+  transform-origin: center;
+  pointer-events: auto;
+  cursor: grab;
+}
+.viewer-frame img:active { cursor: grabbing; }
+/* 狭い画面: 拡大しているときだけ倍率を出す */
+.viewer-zoom {
+  position: absolute;
+  right: 0;
+  bottom: 18px;
+  left: 0;
+  font-family: var(--font-num);
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+/* PC: −・倍率・＋ */
+.viewer-controls { display: none; }
 
 /* ==================================================================
  * PC（min-width: 960px）: 参加者・トップページ
@@ -1006,6 +1130,38 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   body:not(.admin) .my-answer { padding: 52px 24px 56px; font-size: 60px; }
   body:not(.admin) .my-answer.long { padding: 28px 24px 32px; font-size: 36px; }
   body:not(.admin) .block.secondary { min-height: 56px; }
+
+  /* 問題の画像: 右の列の一番上 */
+  body:not(.admin) .round-head.with-image .round-title { font-size: 30px; }
+  body:not(.admin) .round-head.with-image .round-title .num { font-size: 168px; }
+  body:not(.admin) main > .round-image { margin-bottom: 20px; }
+  body[data-view="answer"] main > .round-image { margin-bottom: 24px; }
+  .image-button.question { height: 280px; padding: 8px; }
+  .image-button.question .image-expand { right: 10px; bottom: 10px; width: 40px; height: 40px; }
+  .image-button.question .image-expand svg { width: 20px; height: 20px; }
+  body:not(.admin) .answer-form.with-image .input-answer { height: 168px; }
+  body:not(.admin) .section.with-image .my-answer:not(.long) { padding: 32px 24px 36px; font-size: 60px; }
+
+  /* 拡大表示: 画像の周りに余白を取り、下に −・倍率・＋ を置く（倍率だけの表示は使わない） */
+  .viewer-frame { inset: 48px 64px 104px; }
+  .viewer-zoom { display: none; }
+  .viewer-controls {
+    position: absolute;
+    bottom: 28px;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    padding: 2px;
+    border: 2px solid var(--ink);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--ink);
+    transform: translateX(-50%);
+    cursor: default;
+  }
+  .viewer-controls button { width: 48px; height: 48px; min-height: 0; padding: 0; border: 0; border-radius: 2px; }
+  .viewer-controls button:disabled { background: var(--surface); color: var(--rule); cursor: default; }
+  .viewer-controls output { min-width: 80px; font-family: var(--font-num); font-size: 18px; font-weight: 600; text-align: center; }
 
   /* 公開後の一覧: 表の形 */
   body[data-view="results"]:not(.admin):not(.top) main { padding-top: 40px; }
@@ -1114,7 +1270,7 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   .board-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "picker actions" "count count";
+    grid-template-areas: "picker actions" "image count";
     gap: 0 24px;
     padding: 0;
   }
@@ -1122,7 +1278,23 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   .round-picker-label { padding: 0 16px 0 20px; font-size: 32px; }
   .round-picker-chevron { width: 52px; }
   .round-picker-chevron svg { width: 18px; height: 18px; }
-  .board-bar .count { grid-area: count; justify-self: end; padding: 24px 0 12px; font-size: 22px; line-height: 1.2; }
+  .board-bar .count {
+    grid-area: count;
+    align-self: end;
+    justify-self: end;
+    padding: 24px 0 12px;
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  /* 問題の画像: 回答数と同じ行の左 */
+  .image-panel { grid-area: image; align-self: end; padding: 20px 0 12px; }
+  .image-group { gap: 16px; }
+  .image-thumb { flex-basis: 208px; }
+  .image-button.thumb { height: 156px; padding: 6px; }
+  .image-button.thumb .image-expand { right: 6px; bottom: 6px; width: 32px; height: 32px; }
+  .image-button.thumb .image-expand svg { width: 16px; height: 16px; }
+  .image-actions { flex: none; justify-content: flex-end; gap: 10px; }
+  .image-actions button { min-height: 52px; padding: 0 20px; }
   .action-bar {
     grid-area: actions;
     position: static;

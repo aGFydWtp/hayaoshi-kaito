@@ -63,7 +63,7 @@ export function App({ roomId, adminToken }: Props) {
   let content = null;
   if (s.fatal) content = <p class="error section">{s.fatal}</p>;
   else if (!state) content = <p class="section">接続中…</p>;
-  else content = <Board state={state} session={s} refocus={refocus} />;
+  else content = <Board state={state} session={s} adminToken={adminToken} refocus={refocus} />;
 
   return (
     <>

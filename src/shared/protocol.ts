@@ -9,13 +9,45 @@
 /** POST /api/rooms → 201 */
 export interface CreateRoomResponse {
   roomId: string;
-  /** 主催者トークン。主催者 URL のフラグメントにだけ置き、サーバーへは WebSocket の hello でだけ送る */
+  /** 主催者トークン。主催者 URL のフラグメントにだけ置き、サーバーへは WebSocket の hello と画像の送信・削除（Authorization ヘッダ）でだけ送る */
   adminToken: string;
 }
 
 /** /api/* のエラー応答 */
 export interface ApiErrorResponse {
-  error: "method_not_allowed" | "not_found" | "room_creation_failed";
+  error:
+    | "method_not_allowed"
+    | "not_found"
+    | "room_creation_failed"
+    // 問題の画像（下の RoundImageResponse）
+    | "bad_request"
+    | "unauthorized"
+    | "forbidden"
+    | "not_current_round"
+    | "length_required"
+    | "too_large"
+    | "unsupported_type"
+    | "rate_limited";
+}
+
+/**
+ * 問題の画像: /api/rooms/{roomId}/rounds/{round}/image
+ * - PUT（本文は画像のバイト列そのまま。Content-Type は image/jpeg・image/png・image/webp）
+ *   → 200 RoundImageResponse。主催者トークンを Authorization: Bearer で送る。
+ *   変更できるのは現在の問題だけ（過去の問題は 409 not_current_round）。上限は ROUND_IMAGE_MAX_BYTES（413 too_large）。
+ *   中身が JPEG・PNG・WebP でなければ 415 unsupported_type。1 ルームにつき 1 分間に 10 回まで（429 rate_limited）
+ * - DELETE → 200 RoundImageResponse（image: null）。認証・現在の問題の条件は PUT と同じ
+ * - GET → 画像のバイト列（中身から判定した Content-Type）。画像がなければ 404。
+ *   ?v={rev} が今の rev と一致すれば 1 年 immutable でキャッシュさせる
+ * 送信・削除のあとは、サーバーが全接続へ state を配る（state の image が変わる）
+ */
+export interface RoundImageResponse {
+  image: RoundImage | null;
+}
+
+/** 問題の画像の情報。rev は問題ごとに送信のたびに増える（削除しても戻らない）。画像の URL の ?v= に使う */
+export interface RoundImage {
+  rev: number;
 }
 
 // ------------------------------------------------------------------
@@ -86,6 +118,8 @@ export interface ParticipantState {
   me: { pid: number; name: string } | null;
   question: Question;
   myAnswer: MyAnswer | null;
+  /** 現在の問題の画像（なければ null） */
+  image: RoundImage | null;
   /** 公開済みのときだけ */
   results?: ResultRow[];
 }
@@ -107,6 +141,8 @@ export interface AdminState {
   rounds: Array<{ round: number; status: QuestionStatus; answerCount: number }>;
   viewRound: number;
   answers: AdminAnswerRow[];
+  /** 表示中の問題（viewRound）の画像（なければ null） */
+  image: RoundImage | null;
 }
 
 export type AckMessage =

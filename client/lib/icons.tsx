@@ -140,3 +140,59 @@ export function ArrowIcon() {
     </svg>
   );
 }
+
+/** 画像の拡大（右下の角の印。大きさは CSS で決める） */
+export function ExpandIcon() {
+  return (
+    <SvgIcon size={20} strokeWidth="2" square>
+      <path d="M12 3h5v5M17 3l-5.5 5.5M8 17H3v-5M3 17l5.5-5.5" />
+    </SvgIcon>
+  );
+}
+
+/** 画像を追加（22px） */
+export function ImageIcon() {
+  return (
+    <SvgIcon size={22} strokeWidth="2">
+      <rect x="2.5" y="4" width="17" height="14" rx="1" />
+      <circle cx="8" cy="9" r="1.75" />
+      <path d="M3 16.5l5-5 4 4 2.5-2.5 4.5 4.5" />
+    </SvgIcon>
+  );
+}
+
+/** 画像の差し替え（20px） */
+export function SwapIcon() {
+  return (
+    <SvgIcon size={20} strokeWidth="2" square>
+      <path d="M3 7h13M12.5 3.5L16 7l-3.5 3.5M17 13H4M7.5 9.5L4 13l3.5 3.5" />
+    </SvgIcon>
+  );
+}
+
+/** 画像の削除（20px） */
+export function TrashIcon() {
+  return (
+    <SvgIcon size={20} strokeWidth="2" square>
+      <path d="M3 5.5h14M8 5.5V3h4v2.5M5 5.5l1 11.5h8l1-11.5" />
+    </SvgIcon>
+  );
+}
+
+/** 縮小の −（20px） */
+export function MinusIcon() {
+  return (
+    <SvgIcon size={20} strokeWidth="2.5" square>
+      <path d="M4 10h12" />
+    </SvgIcon>
+  );
+}
+
+/** 拡大の ＋（20px） */
+export function PlusIcon() {
+  return (
+    <SvgIcon size={20} strokeWidth="2.5" square>
+      <path d="M4 10h12M10 4v12" />
+    </SvgIcon>
+  );
+}

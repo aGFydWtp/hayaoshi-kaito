@@ -6,21 +6,44 @@ import { CharCounter } from "../lib/CharCounter";
 import { CheckIcon, InfoIcon } from "../lib/icons";
 import { ANSWER_MAX, answerLength, invalidAttrs, NAME_MAX, nameLength } from "../lib/limits";
 import { NameLimit } from "../lib/NameLimit";
+import { RoundImageButton, roundImageUrl } from "../lib/RoundImage";
 import type { ParticipantSession } from "./session";
 
 /** 回答の残りがこの文字数以下になったら数値を出し、読み上げる */
 const ANSWER_WARN = 20;
 
-/** 「第N問」の見出し。compact は公開後の一覧用 */
-export function RoundTitle({ round, compact = false }: { round: number; compact?: boolean }) {
+/** 「第N問」の見出し。compact は公開後の一覧用、withImage は問題の画像があるとき（画像の分だけ小さくする） */
+export function RoundTitle({
+  round,
+  compact = false,
+  withImage = false,
+}: {
+  round: number;
+  compact?: boolean;
+  withImage?: boolean;
+}) {
   return (
-    <div class={compact ? "round-head compact" : "round-head"}>
+    <div class={compact ? "round-head compact" : withImage ? "round-head with-image" : "round-head"}>
       <h2 class="round-title">
         <RoundLabel round={round} />
       </h2>
     </div>
   );
 }
+
+/** 問題の画像（「第N問」と回答の間。押すと拡大表示）。画像がなければ何も出さない */
+function QuestionImage({ state }: { state: ParticipantState }) {
+  const image = state.image;
+  if (!image) return null;
+  return (
+    <div class="round-image">
+      <RoundImageButton src={roundImageUrl(state.roomId, state.question.round, image.rev)} variant="question" />
+    </div>
+  );
+}
+
+/** 画像があるときに付ける class（「送信」まで 1 画面に収まるよう、見出し・回答欄を小さくする） */
+const withImage = (state: ParticipantState, base: string) => (state.image ? `${base} with-image` : base);
 
 /** 自分の回答を大きく見せるカード */
 function AnswerCard({ answer, round }: { answer: string; round: number }) {
@@ -121,9 +144,10 @@ export function AnswerForm({
   const ok = answerLength(value) <= ANSWER_MAX;
   return (
     <>
-      <RoundTitle round={state.question.round} />
+      <RoundTitle round={state.question.round} withImage={Boolean(state.image)} />
+      <QuestionImage state={state} />
       <form
-        class="stack answer-form"
+        class={withImage(state, "stack answer-form")}
         onSubmit={(ev) => {
           ev.preventDefault();
           if (answerLength(value) > ANSWER_MAX) return;
@@ -166,8 +190,9 @@ export function PendingView({ session, state }: { session: ParticipantSession; s
   const round = state.question.round;
   return (
     <>
-      <RoundTitle round={round} />
-      <div class="section">
+      <RoundTitle round={round} withImage={Boolean(state.image)} />
+      <QuestionImage state={state} />
+      <div class={withImage(state, "section")}>
         <p class="sending">送信中…</p>
         <AnswerCard answer={session.pending?.answer ?? ""} round={round} />
       </div>
@@ -180,8 +205,9 @@ export function SubmittedView({ session, state }: { session: ParticipantSession;
   const round = state.question.round;
   return (
     <>
-      <RoundTitle round={round} />
-      <div class="section">
+      <RoundTitle round={round} withImage={Boolean(state.image)} />
+      <QuestionImage state={state} />
+      <div class={withImage(state, "section")}>
         <p class="done">
           <CheckIcon />
           送信しました

@@ -2,6 +2,7 @@ import { useLayoutEffect } from "preact/hooks";
 import type { AdminAnswerRow, AdminState, Mark } from "../../src/shared/protocol";
 import { AnswersList } from "../lib/AnswersList";
 import { BatsuSmallIcon, ChevronIcon, MaruSmallIcon } from "../lib/icons";
+import { RoundImagePanel } from "./RoundImagePanel";
 import type { AdminSession } from "./session";
 
 const MARK_BUTTONS = {
@@ -66,16 +67,19 @@ export function focusedMarkSelector(): string | null {
 }
 
 /**
- * 問題切替・回答数・公開 / 次の問題のバーと回答一覧。
+ * 問題切替・回答数・公開 / 次の問題・問題の画像のバーと回答一覧。
  * 問題切替の選択肢は問題が増えたとき・現在の問題が変わったときだけ変わる（開いている一覧を閉じない）
  */
 export function Board({
   state,
   session,
+  adminToken,
   refocus,
 }: {
   state: AdminState;
   session: AdminSession;
+  /** 画像の送信・削除に使う主催者トークン */
+  adminToken: string;
   /**
    * 描き直す前にフォーカスしていた判定ボタン。描き直したあとで同じボタンに戻す。
    * 切断でボタンが押せなくなってフォーカスが外れたときは覚えておき、押せるようになったら戻す
@@ -152,6 +156,8 @@ export function Board({
             次の問題
           </button>
         </div>
+        {/* 問題切替の行の下（PC では回答数と同じ行の左） */}
+        <RoundImagePanel key={state.viewRound} state={state} adminToken={adminToken} connected={connected} />
       </div>
       <h2 class="visually-hidden">回答一覧</h2>
       <div class="list-slot">

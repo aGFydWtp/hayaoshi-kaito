@@ -1,6 +1,6 @@
 // biome-ignore-all lint/correctness/noVoidTypeReturn: void のメソッドで `return this.sendError(...)` として早期に抜ける書き方をそろえて使う
 import { DurableObject } from "cloudflare:workers";
-import { HEARTBEAT_PING, HEARTBEAT_PONG } from "./shared/constants";
+import { HEARTBEAT_PING, HEARTBEAT_PONG, ROUND_IMAGE_MAX_BYTES, type RoundImageType } from "./shared/constants";
 import type {
   AckMessage,
   AdminState,
@@ -11,8 +11,9 @@ import type {
   Question,
   QuestionStatus,
   Role,
+  RoundImage,
 } from "./shared/protocol";
-import { cleanAnswer, cleanName, isValidId, normalizeName } from "./validation";
+import { cleanAnswer, cleanName, isValidId, normalizeName, sniffImageType } from "./validation";
 
 // ルーム 1 つ = Durable Object 1 つ。状態はすべて SQLite に置き、接続ごとの属性は
 // WebSocket の attachment に保持する（Hibernation 対応）。
@@ -72,6 +73,9 @@ const MAX_MESSAGE_BYTES = 4096;
 const RATE_PER_SEC = 5;
 const RATE_BURST = 10;
 const RATE_MAX_CONSECUTIVE_VIOLATIONS = 10;
+/** 問題の画像の送信は 1 ルームにつき 1 分間に 10 回まで */
+const IMAGE_UPLOAD_LIMIT = 10;
+const IMAGE_UPLOAD_WINDOW_MS = 60 * 1000;
 
 /** ハートビートの文字列（画面と共有する。src/shared/constants.ts） */
 export { HEARTBEAT_PING, HEARTBEAT_PONG };
@@ -83,6 +87,42 @@ interface Bucket {
 }
 
 type Msg = Record<string, unknown> & { type: string };
+
+/** 問題の画像の表。rev は削除しても残し（data を NULL にする）、送り直したら続きの番号にする */
+const ROUND_IMAGES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS round_images (
+    round      INTEGER PRIMARY KEY REFERENCES questions(round),
+    rev        INTEGER NOT NULL,
+    type       TEXT,
+    data       BLOB,
+    updated_at INTEGER NOT NULL
+  );
+`;
+
+/** 画像の送信・削除の結果（Worker が HTTP の応答にする。src/index.ts） */
+export type RoundImageWriteResult =
+  | { ok: true; image: RoundImage | null }
+  | {
+      ok: false;
+      status: 401 | 403 | 404 | 409 | 413 | 415 | 429;
+      error:
+        | "unauthorized"
+        | "forbidden"
+        | "not_found"
+        | "not_current_round"
+        | "too_large"
+        | "unsupported_type"
+        | "rate_limited";
+      /** 429 のとき、次に送れるまでの秒数 */
+      retryAfter?: number;
+    };
+
+/** 配信する画像 */
+export interface StoredRoundImage {
+  type: RoundImageType;
+  data: ArrayBuffer;
+  rev: number;
+}
 
 /** 配信先（6.3 節） */
 interface BroadcastTargets {
@@ -96,6 +136,10 @@ export class Room extends DurableObject<Env> {
   // レート制限カウンタはメモリ上のみ（ハイバネーションで消えてよい）
   private readonly buckets = new Map<WebSocket, Bucket>();
   private lastActivityCache: number | null = null;
+  /** 画像の送信時刻（1 分間の回数の制限用。メモリ上のみで、ハイバネーションで消えてよい） */
+  private imageUploads: number[] = [];
+  /** round_images の表を作ったか（この機能より前に作られたルームには表がないので、最初に使うときに作る） */
+  private imageTableReady = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -152,6 +196,7 @@ export class Room extends DurableObject<Env> {
           submit_id TEXT NOT NULL,
           PRIMARY KEY (round, client_id, submit_id)
         );
+        ${ROUND_IMAGES_SCHEMA}
       `);
       const meta: Array<[string, string]> = [
         ["room_id", roomId],
@@ -167,8 +212,96 @@ export class Room extends DurableObject<Env> {
       this.sql.exec("INSERT INTO questions (round, status, created_at) VALUES (1, 'open', ?)", now);
     });
     this.lastActivityCache = now;
+    this.imageTableReady = true;
     await this.ctx.storage.setAlarm(now + EXPIRE_FIRST_MS);
     return true;
+  }
+
+  // ------------------------------------------------------------------
+  // RPC: 問題の画像（HTTP は src/index.ts が受け、ここでは認証・検証・保存・配信を行う）
+  // ------------------------------------------------------------------
+
+  /** 画像を返す。ルーム・問題・画像のどれかがなければ null */
+  async getRoundImage(round: number): Promise<StoredRoundImage | null> {
+    if (!this.roomExists()) return null;
+    this.ensureImageTable();
+    const row = this.sql
+      .exec<{ type: RoundImageType; data: ArrayBuffer; rev: number }>(
+        "SELECT type, data, rev FROM round_images WHERE round = ? AND data IS NOT NULL",
+        round,
+      )
+      .toArray()[0];
+    return row ? { type: row.type, data: row.data, rev: row.rev } : null;
+  }
+
+  /**
+   * 現在の問題の画像を置き換える。token は Authorization: Bearer の値（なければ null）。
+   * 判定の順: ルーム → 認証 → 問題 → 現在の問題か → 中身の形式 → 回数の制限。大きさは Worker が先に確かめる
+   */
+  async putRoundImage(round: number, token: string | null, data: ArrayBuffer): Promise<RoundImageWriteResult> {
+    const denied = await this.authorizeImageWrite(round, token);
+    if (denied) return denied;
+    const bytes = new Uint8Array(data);
+    if (bytes.byteLength > ROUND_IMAGE_MAX_BYTES) return { ok: false, status: 413, error: "too_large" };
+    const type = sniffImageType(bytes);
+    if (type === null) return { ok: false, status: 415, error: "unsupported_type" };
+    const now = Date.now();
+    this.imageUploads = this.imageUploads.filter((t) => now - t < IMAGE_UPLOAD_WINDOW_MS);
+    if (this.imageUploads.length >= IMAGE_UPLOAD_LIMIT) {
+      const oldest = this.imageUploads[0] ?? now;
+      const retryAfter = Math.max(1, Math.ceil((oldest + IMAGE_UPLOAD_WINDOW_MS - now) / 1000));
+      return { ok: false, status: 429, error: "rate_limited", retryAfter };
+    }
+    this.imageUploads.push(now);
+    const { rev } = this.sql
+      .exec<{ rev: number }>(
+        `INSERT INTO round_images (round, rev, type, data, updated_at) VALUES (?, 1, ?, ?, ?)
+           ON CONFLICT(round) DO UPDATE
+             SET rev = rev + 1, type = excluded.type, data = excluded.data, updated_at = excluded.updated_at
+         RETURNING rev`,
+        round,
+        type,
+        data,
+        now,
+      )
+      .one();
+    this.broadcast({ participants: true, admins: true });
+    return { ok: true, image: { rev } };
+  }
+
+  /** 現在の問題の画像を消す（なくても成功）。rev は残し、送り直したら続きの番号にする */
+  async deleteRoundImage(round: number, token: string | null): Promise<RoundImageWriteResult> {
+    const denied = await this.authorizeImageWrite(round, token);
+    if (denied) return denied;
+    const changed = this.sql.exec(
+      "UPDATE round_images SET type = NULL, data = NULL, updated_at = ? WHERE round = ? AND data IS NOT NULL",
+      Date.now(),
+      round,
+    ).rowsWritten;
+    if (changed > 0) this.broadcast({ participants: true, admins: true });
+    return { ok: true, image: null };
+  }
+
+  /** 画像の送信・削除の共通の判定。許可するなら null */
+  private async authorizeImageWrite(
+    round: number,
+    token: string | null,
+  ): Promise<Extract<RoundImageWriteResult, { ok: false }> | null> {
+    if (!this.roomExists()) return { ok: false, status: 404, error: "not_found" };
+    if (token === null || token.length === 0) return { ok: false, status: 401, error: "unauthorized" };
+    // WebSocket の主催者の hello と同じ照合（ハッシュを timingSafeEqual で比べる）
+    if (token.length > 256 || !(await this.verifyAdminToken(token))) {
+      return { ok: false, status: 403, error: "forbidden" };
+    }
+    // 照合の await の間に問題が進んだり失効したりしうるので、ここから先は同期的に判定して書き込む
+    if (!this.roomExists()) return { ok: false, status: 404, error: "not_found" };
+    const exists = this.sql.exec("SELECT 1 FROM questions WHERE round = ?", round).toArray().length;
+    if (!exists) return { ok: false, status: 404, error: "not_found" };
+    // 画像を変えられるのは現在の問題だけ（過去の問題の画像は読むだけ）
+    if (round !== this.currentQuestion().round) return { ok: false, status: 409, error: "not_current_round" };
+    this.ensureImageTable();
+    this.touchActivity();
+    return null;
   }
 
   // ------------------------------------------------------------------
@@ -310,10 +443,13 @@ export class Room extends DurableObject<Env> {
         // 既に閉じている接続は無視する
       }
     }
+    // 問題の画像（round_images）もここで一緒に消える
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.deleteAlarm();
     this.lastActivityCache = null;
     this.buckets.clear();
+    this.imageUploads = [];
+    this.imageTableReady = false;
   }
 
   // ------------------------------------------------------------------
@@ -588,12 +724,14 @@ export class Room extends DurableObject<Env> {
   private sharedParticipantView(): {
     allowResubmit: boolean;
     question: Question;
+    image: RoundImage | null;
     results: AnswerRow[] | null;
   } {
     const question = this.currentQuestion();
     return {
       allowResubmit: this.allowResubmit(),
       question,
+      image: this.imageOf(question.round),
       results: question.status === "published" ? this.answersOf(question.round) : null,
     };
   }
@@ -622,6 +760,7 @@ export class Room extends DurableObject<Env> {
       me: me ? { pid: me.pid, name: me.name } : null,
       question: shared.question,
       myAnswer: my ? { answer: my.answer, submitId: my.submit_id } : null,
+      image: shared.image,
     };
     // 公開済みのときだけ全回答を含める。clientId は含めない（FR-23）
     if (shared.results) {
@@ -663,7 +802,17 @@ export class Room extends DurableObject<Env> {
         answer: r.answer,
         mark: r.mark,
       })),
+      image: this.imageOf(viewRound),
     };
+  }
+
+  /** 問題の画像の情報（なければ null） */
+  private imageOf(round: number): RoundImage | null {
+    this.ensureImageTable();
+    const row = this.sql
+      .exec<{ rev: number }>("SELECT rev FROM round_images WHERE round = ? AND data IS NOT NULL", round)
+      .toArray()[0];
+    return row ? { rev: row.rev } : null;
   }
 
   /** 問題内の回答をサーバー到着順（seq 昇順）で返す。名前は現在の名前を引く（FR-12） */
@@ -779,6 +928,13 @@ export class Room extends DurableObject<Env> {
   // ------------------------------------------------------------------
   // ストレージ補助
   // ------------------------------------------------------------------
+
+  /** round_images の表がなければ作る（ルームがあるときだけ呼ぶ） */
+  private ensureImageTable(): void {
+    if (this.imageTableReady) return;
+    this.sql.exec(ROUND_IMAGES_SCHEMA);
+    this.imageTableReady = true;
+  }
 
   private roomExists(): boolean {
     return this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length > 0;

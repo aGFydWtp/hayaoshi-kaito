@@ -1,4 +1,5 @@
 // 入力の整形・検証（FR-9 / FR-10 / FR-14）
+import type { RoundImageType } from "./shared/constants";
 
 export const NAME_MAX = 20;
 export const ANSWER_MAX = 200;
@@ -67,3 +68,16 @@ export function isValidId(v: unknown): v is string {
 
 /** roomId: 12 文字の小文字 base32 */
 export const ROOM_ID_PATTERN = /^[a-z2-7]{12}$/;
+
+/** 問題番号の URL 表記（1 以上の 10 進数。先頭の 0 は不可） */
+export const ROUND_PARAM_PATTERN = /^[1-9][0-9]{0,8}$/;
+
+/** 画像の中身のシグネチャ（マジックバイト）から形式を判定する。JPEG・PNG・WebP 以外は null */
+export function sniffImageType(b: Uint8Array): RoundImageType | null {
+  const at = (i: number, ...sig: number[]) => sig.every((v, k) => b[i + k] === v);
+  if (b.length >= 3 && at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (b.length >= 8 && at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  // RIFF....WEBP
+  if (b.length >= 12 && at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  return null;
+}

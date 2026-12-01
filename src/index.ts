@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { CloseCode, sha256Hex } from "./room";
-import type { ApiErrorResponse, CreateRoomResponse } from "./shared/protocol";
-import { ROOM_ID_PATTERN } from "./validation";
+import { ROUND_IMAGE_MAX_BYTES, ROUND_IMAGE_TYPES } from "./shared/constants";
+import type { ApiErrorResponse, CreateRoomResponse, RoundImageResponse } from "./shared/protocol";
+import { ROOM_ID_PATTERN, ROUND_PARAM_PATTERN } from "./validation";
 
 export { Room } from "./room";
 
@@ -93,6 +94,70 @@ function serveAsset(request: Request, env: Env, path: string): Promise<Response>
   return env.ASSETS.fetch(new Request(url, { method: "GET", headers: request.headers }));
 }
 
+/** /api/* のエラー応答 */
+function apiError(error: ApiErrorResponse["error"], status: number, headers?: Record<string, string>): Response {
+  const res = json({ error } satisfies ApiErrorResponse, status);
+  for (const [k, v] of Object.entries(headers ?? {})) res.headers.set(k, v);
+  return res;
+}
+
+/** Authorization: Bearer {token} のトークン（形式が違えば null） */
+function bearerToken(request: Request): string | null {
+  const m = /^Bearer +(\S+) *$/i.exec(request.headers.get("Authorization") ?? "");
+  return m?.[1] ?? null;
+}
+
+/**
+ * 問題の画像（GET・HEAD・PUT・DELETE）。バイト列は WebSocket ではなくここで受け渡す。
+ * 大きさ・Content-Type は本文を読む前にここで確かめ、認証・問題の判定・中身の形式・保存・配信は DO が行う
+ */
+async function handleRoundImage(request: Request, env: Env, roomId: string, roundParam: string): Promise<Response> {
+  if (!ROOM_ID_PATTERN.test(roomId) || !ROUND_PARAM_PATTERN.test(roundParam)) return notFoundApi();
+  const round = Number(roundParam);
+  const room = env.ROOM.getByName(roomId);
+
+  if (request.method === "GET" || request.method === "HEAD") {
+    const image = await room.getRoundImage(round);
+    if (!image) return notFoundApi();
+    // URL の ?v= が今の rev のときだけ長くキャッシュさせる（画像を変えると rev が増え、画面は新しい URL を使う）
+    const v = new URL(request.url).searchParams.get("v");
+    return new Response(image.data, {
+      headers: {
+        "Content-Type": image.type,
+        "Content-Length": String(image.data.byteLength),
+        "Content-Disposition": "inline",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": v === String(image.rev) ? "private, max-age=31536000, immutable" : "no-store",
+      },
+    });
+  }
+
+  const token = bearerToken(request);
+  let result: Awaited<ReturnType<typeof room.putRoundImage>>;
+  if (request.method === "PUT") {
+    // 本文を読む前に、長さのわからない送信・上限を超える送信を断る
+    const length = request.headers.get("Content-Length");
+    if (length === null) return apiError("length_required", 411);
+    if (!/^[0-9]+$/.test(length)) return apiError("bad_request", 400);
+    if (Number(length) > ROUND_IMAGE_MAX_BYTES) return apiError("too_large", 413);
+    const type = (request.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    if (!(ROUND_IMAGE_TYPES as readonly string[]).includes(type)) return apiError("unsupported_type", 415);
+    const data = await request.arrayBuffer();
+    if (data.byteLength > ROUND_IMAGE_MAX_BYTES) return apiError("too_large", 413);
+    if (data.byteLength === 0) return apiError("bad_request", 400);
+    result = await room.putRoundImage(round, token, data);
+  } else {
+    result = await room.deleteRoundImage(round, token);
+  }
+  if (!result.ok) {
+    const headers: Record<string, string> = {};
+    if (result.status === 401) headers["WWW-Authenticate"] = "Bearer";
+    if (result.retryAfter !== undefined) headers["Retry-After"] = String(result.retryAfter);
+    return apiError(result.error, result.status, headers);
+  }
+  return json({ image: result.image } satisfies RoundImageResponse);
+}
+
 const methodNotAllowed = () => json({ error: "method_not_allowed" } satisfies ApiErrorResponse, 405);
 const notFoundApi = () => json({ error: "not_found" } satisfies ApiErrorResponse, 404);
 const notFoundPage = () => new Response("Not Found", { status: 404 });
@@ -142,6 +207,13 @@ app.get("/api/rooms/:roomId/ws", (c) =>
   c.req.raw.method === "HEAD" ? methodNotAllowed() : handleWebSocket(c.req.raw, c.env, c.req.param("roomId")),
 );
 app.all("/api/rooms/:roomId/ws", methodNotAllowed);
+
+// 問題の画像（GET・HEAD・PUT・DELETE）
+const ROUND_IMAGE_PATH = "/api/rooms/:roomId/rounds/:round/image";
+app.on(["GET", "PUT", "DELETE"], ROUND_IMAGE_PATH, (c) =>
+  handleRoundImage(c.req.raw, c.env, c.req.param("roomId"), c.req.param("round")),
+);
+app.all(ROUND_IMAGE_PATH, methodNotAllowed);
 
 // その他の /api/ 以下（/api そのものは静的アセットへ）
 app.all("/api/:rest{.*}", notFoundApi);
