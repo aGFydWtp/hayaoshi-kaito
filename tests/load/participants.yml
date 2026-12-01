@@ -1,0 +1,13 @@
+# Artillery: each virtual user is one participant of a room (see processor.cjs).
+# Run via tests/load/run.sh, which sets TARGET / ROOM_ID / SCENARIO / START_AT and the arrival count.
+config:
+  target: "http://localhost" # unused: the processor opens the WebSocket itself (run.sh overrides it with TARGET)
+  processor: "./processor.cjs"
+  phases:
+    - name: join
+      duration: 2
+      arrivalCount: 20 # run.sh overrides this with USERS
+scenarios:
+  - name: participant
+    flow:
+      - function: "participant"
