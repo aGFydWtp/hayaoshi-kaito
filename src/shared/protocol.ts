@@ -29,13 +29,17 @@ export interface ApiErrorResponse {
     | "storage_full"
     | "unsupported_type"
     | "rate_limited"
-    | "stale_epoch";
+    | "stale_epoch"
+    | "reload_required";
+  /** 画面にそのまま出せる文言（reload_required のときだけ） */
+  message?: string;
 }
 
 /**
  * 問題の画像: /api/rooms/{roomId}/rounds/{round}/image
  * - PUT（本文は画像のバイト列そのまま。Content-Type は image/jpeg・image/png・image/webp。
- *   ?epoch= に画面の state の epoch を付ける。省くと 0。今の epoch と違えば 409 stale_epoch、整数でなければ 400）
+ *   ?epoch= に画面の state の epoch を付ける。今の epoch と違えば 409 stale_epoch、整数でなければ 400。
+ *   省いた送信は、リセットしていないルームでは受け付け、リセット後は 412 reload_required（message 付き））
  *   → 200 RoundImageResponse。主催者トークンを Authorization: Bearer で送る。
  *   変更できるのは現在の問題だけ（過去の問題は 409 not_current_round）。上限は ROUND_IMAGE_MAX_BYTES（413 too_large）。
  *   中身が JPEG・PNG・WebP でなければ 415 unsupported_type。1 ルームにつき 1 分間に 10 回まで（429 rate_limited）。

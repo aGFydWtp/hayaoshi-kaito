@@ -61,6 +61,12 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   room_full: "満員のため接続できません",
 };
 
+/**
+ * epoch のない主催者の操作・画像の送信（この機能より前の主催者画面）がリセット後に届いたときの文言
+ * （参加者向けの reload_required の文言は「回答してください」で終わるので、主催者には別の文言にする）
+ */
+export const ADMIN_RELOAD_MESSAGE = "問題がリセットされました。ページを読み込み直してください";
+
 /** 独自の切断コード（6.2 節） */
 export const CloseCode = {
   unauthorized: 4401,
@@ -116,13 +122,14 @@ export type RoundImageWriteResult =
   | { ok: true; image: RoundImage | null }
   | {
       ok: false;
-      status: 401 | 403 | 404 | 409 | 413 | 415 | 429 | 507;
+      status: 401 | 403 | 404 | 409 | 412 | 413 | 415 | 429 | 507;
       error:
         | "unauthorized"
         | "forbidden"
         | "not_found"
         | "not_current_round"
         | "stale_epoch"
+        | "reload_required"
         | "too_large"
         | "storage_full"
         | "unsupported_type"
@@ -253,14 +260,14 @@ export class Room extends DurableObject<Env> {
 
   /**
    * 画像の送信を受け付けるかを、本文を受け取る前に判定する（Worker はこれが通ってから本文を読む）。
-   * size は Content-Length の値。epoch は画面の state の epoch（?epoch=。省けば 0）。
+   * size は Content-Length の値。epoch は画面の state の epoch（?epoch=。省けば null）。
    * 判定の順: ルーム → 認証 → epoch → 問題 → 現在の問題か → 大きさ → ルームの合計 → 回数の制限
    */
   async checkRoundImageUpload(
     round: number,
     token: string | null,
     size: number,
-    epoch: number,
+    epoch: number | null,
   ): Promise<ImageWriteDenial | null> {
     const denied = await this.authorizeImageWrite(round, token, epoch);
     if (denied) return denied;
@@ -276,7 +283,7 @@ export class Room extends DurableObject<Env> {
     round: number,
     token: string | null,
     data: ArrayBuffer,
-    epoch: number,
+    epoch: number | null,
   ): Promise<RoundImageWriteResult> {
     const denied = await this.authorizeImageWrite(round, token, epoch);
     if (denied) return denied;
@@ -305,7 +312,7 @@ export class Room extends DurableObject<Env> {
   }
 
   /** 現在の問題の画像を消す（なくても成功）。rev は残し、送り直したら続きの番号にする */
-  async deleteRoundImage(round: number, token: string | null, epoch: number): Promise<RoundImageWriteResult> {
+  async deleteRoundImage(round: number, token: string | null, epoch: number | null): Promise<RoundImageWriteResult> {
     const denied = await this.authorizeImageWrite(round, token, epoch);
     if (denied) return denied;
     const changed = this.sql.exec(
@@ -346,7 +353,7 @@ export class Room extends DurableObject<Env> {
   private async authorizeImageWrite(
     round: number,
     token: string | null,
-    epoch: number,
+    epoch: number | null,
   ): Promise<ImageWriteDenial | null> {
     if (!this.roomExists()) return { ok: false, status: 404, error: "not_found" };
     if (token === null || token.length === 0) return { ok: false, status: 401, error: "unauthorized" };
@@ -356,8 +363,12 @@ export class Room extends DurableObject<Env> {
     }
     // 照合の await の間に問題が進んだり失効したりしうるので、ここから先は同期的に判定して書き込む
     if (!this.roomExists()) return { ok: false, status: 404, error: "not_found" };
+    const currentEpoch = this.epoch();
+    // ?epoch= のない送信（この機能より前の画面）は、リセットしていないルーム（epoch 0）でだけ受け付ける。
+    // リセット後は読み直しを促す（古い画面は 409 を「現在の問題だけ」と出すので、409 にはしない）
+    if (epoch === null && currentEpoch !== 0) return { ok: false, status: 412, error: "reload_required" };
     // 画面が見ていた問題が、リセットでなくなっている
-    if (epoch !== this.epoch()) return { ok: false, status: 409, error: "stale_epoch" };
+    if (epoch !== null && epoch !== currentEpoch) return { ok: false, status: 409, error: "stale_epoch" };
     const exists = this.sql.exec("SELECT 1 FROM questions WHERE round = ?", round).toArray().length;
     if (!exists) return { ok: false, status: 404, error: "not_found" };
     // 画像を変えられるのは現在の問題だけ（過去の問題の画像は読むだけ）
@@ -724,17 +735,24 @@ export class Room extends DurableObject<Env> {
   // ------------------------------------------------------------------
 
   /**
-   * 主催者の操作（publish・next_question・set_mark・get_round）の epoch を確かめる。省けば 0。
-   * 整数でなければ bad_request、今の epoch と違えば（問題のリセットと行き違った操作）何も変えず、
-   * お知らせも出さずに最新の state を返す。どちらかで応答したら true
+   * 主催者の操作（publish・next_question・set_mark・get_round）の epoch を確かめる。
+   * 整数でなければ bad_request。省いた操作（この機能より前の画面）は、リセットしていないルーム（epoch 0）では通し、
+   * リセット後は reload_required で読み直しを促す。今の epoch と違えば（問題のリセットと行き違った操作）何も変えず、
+   * お知らせも出さずに最新の state を返す。どれかで応答したら true
    */
   private rejectStaleAdminOp(ws: WebSocket, msg: Msg): boolean {
-    const epoch = msg.epoch ?? 0;
-    if (!Number.isSafeInteger(epoch)) {
+    const epoch = msg.epoch;
+    if (epoch !== undefined && !Number.isSafeInteger(epoch)) {
       this.sendError(ws, "bad_request");
       return true;
     }
-    if (epoch === this.epoch()) return false;
+    const current = this.epoch();
+    if (epoch === undefined) {
+      if (current === 0) return false;
+      this.sendError(ws, "reload_required", ADMIN_RELOAD_MESSAGE);
+      return true;
+    }
+    if (epoch === current) return false;
     this.send(ws, this.adminState(getAttachment(ws)));
     return true;
   }
@@ -1020,8 +1038,9 @@ export class Room extends DurableObject<Env> {
     };
   }
 
-  private sendError(ws: WebSocket, code: ErrorCode): void {
-    const error: ErrorMessage = { type: "error", code, message: ERROR_MESSAGES[code] };
+  /** エラーを送る。message を渡せば、その code の既定の文言の代わりに使う */
+  private sendError(ws: WebSocket, code: ErrorCode, message = ERROR_MESSAGES[code]): void {
+    const error: ErrorMessage = { type: "error", code, message };
     this.send(ws, error);
   }
 

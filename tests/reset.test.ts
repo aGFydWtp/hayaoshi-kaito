@@ -363,8 +363,6 @@ describe("問題のリセット", () => {
       { type: "set_mark", seq: oldSeq, mark: "correct", epoch: 0 },
       { type: "get_round", round: 2, epoch: 0 },
       { type: "get_round", round: 1, epoch: 0 },
-      // epoch を省いた操作（この機能より前の画面）もリセット前の 0 とみなす
-      { type: "publish", round: 1 },
     ]) {
       stale.send(msg);
       expect(await stale.expect("state")).toMatchObject(expected);
@@ -421,9 +419,6 @@ describe("問題のリセット", () => {
     const put = await writeImage("PUT", roomId, 1, adminToken, 0);
     expect(put.status).toBe(409);
     expect(await put.json()).toEqual({ error: "stale_epoch" });
-    const putNoEpoch = await writeImage("PUT", roomId, 1, adminToken, null);
-    expect(putNoEpoch.status).toBe(409);
-    await putNoEpoch.body?.cancel();
     const del = await writeImage("DELETE", roomId, 1, adminToken, 0);
     expect(del.status).toBe(409);
     expect(await del.json()).toEqual({ error: "stale_epoch" });
@@ -436,5 +431,60 @@ describe("問題のリセット", () => {
     await putImage(roomId, 1, adminToken, 1);
     expect((await writeImage("DELETE", roomId, 1, adminToken, 1)).status).toBe(200);
     admin.close();
+  });
+
+  it("epoch のない主催者の操作・画像の送信（この機能より前の画面）は、リセット前は通り、リセット後は読み直しを促す", async () => {
+    const RELOAD = "問題がリセットされました。ページを読み込み直してください";
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    const legacy = await TestClient.admin(roomId, adminToken);
+    const p = await TestClient.joined(roomId, "c-legacy-admin", "P");
+
+    // リセット前（epoch 0）は今までどおり通る
+    await submit(p, 1, "回答", "s-legacy-admin");
+    await admin.expect("state");
+    const seq = ((await legacy.expect("state")).answers as Array<{ seq: number }>)[0]!.seq;
+    legacy.send({ type: "set_mark", seq, mark: "correct" });
+    expect(((await legacy.expect("state")).answers as Array<{ mark: string }>)[0]!.mark).toBe("correct");
+    await admin.expect("state");
+    const before = await writeImage("PUT", roomId, 1, adminToken, null);
+    expect(before.status).toBe(200);
+    await before.body?.cancel();
+    await legacy.expect("state");
+    await admin.expect("state");
+    await p.sync();
+
+    await reset(admin);
+    await legacy.expect("state");
+    await p.expect("state");
+
+    for (const msg of [
+      { type: "publish", round: 1 },
+      { type: "next_question", fromRound: 1 },
+      { type: "set_mark", seq, mark: "wrong" },
+      { type: "get_round", round: 1 },
+    ]) {
+      legacy.send(msg);
+      const err = await legacy.expectError("reload_required");
+      expect(err.message).toBe(RELOAD);
+    }
+    expect(await admin.sync()).toEqual([]);
+    expect(await p.sync()).toEqual([]);
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      expect(s.storage.sql.exec("SELECT round, status FROM questions").toArray()).toEqual([
+        { round: 1, status: "open" },
+      ]);
+    });
+
+    // 画像の送信・削除も、?epoch= がなければ同じ文言で断る（古い画面の 409 の「現在の問題だけ」とは違う理由で出す）
+    for (const method of ["PUT", "DELETE"] as const) {
+      const res = await writeImage(method, roomId, 1, adminToken, null);
+      expect(res.status).toBe(412);
+      expect(await res.json()).toEqual({ error: "reload_required", message: RELOAD });
+    }
+    expect(await admin.sync()).toEqual([]);
+    admin.close();
+    legacy.close();
+    p.close();
   });
 });

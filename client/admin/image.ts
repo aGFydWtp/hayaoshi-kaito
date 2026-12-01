@@ -73,6 +73,9 @@ function failureMessage(status: number): string {
       return "ルームが存在しないか期限切れです";
     case 409:
       return "画像を変えられるのは現在の問題だけです";
+    case 412:
+      // ?epoch= を付けない送信（この画面は必ず付けるので、通常は起きない）
+      return "問題がリセットされました。ページを読み込み直してください";
     case 413:
       return "画像が大きすぎます。別の画像を選んでください";
     case 415:

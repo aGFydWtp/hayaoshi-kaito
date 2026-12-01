@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { CloseCode, type ImageWriteDenial, type RoundImageWriteResult, sha256Hex } from "./room";
+import { ADMIN_RELOAD_MESSAGE, CloseCode, type ImageWriteDenial, type RoundImageWriteResult, sha256Hex } from "./room";
 import { ROUND_IMAGE_MAX_BYTES, ROUND_IMAGE_TYPES } from "./shared/constants";
 import type { ApiErrorResponse, CreateRoomResponse, RoundImageResponse } from "./shared/protocol";
 import { ROOM_ID_PATTERN, ROUND_PARAM_PATTERN } from "./validation";
@@ -95,8 +95,13 @@ function serveAsset(request: Request, env: Env, path: string): Promise<Response>
 }
 
 /** /api/* のエラー応答 */
-function apiError(error: ApiErrorResponse["error"], status: number, headers?: Record<string, string>): Response {
-  const res = json({ error } satisfies ApiErrorResponse, status);
+function apiError(
+  error: ApiErrorResponse["error"],
+  status: number,
+  headers?: Record<string, string>,
+  message?: string,
+): Response {
+  const res = json((message === undefined ? { error } : { error, message }) satisfies ApiErrorResponse, status);
   for (const [k, v] of Object.entries(headers ?? {})) res.headers.set(k, v);
   return res;
 }
@@ -133,10 +138,11 @@ async function handleRoundImage(request: Request, env: Env, roomId: string, roun
   }
 
   const token = bearerToken(request);
-  // 画面の state の epoch（問題のリセットの世代番号）。省けば 0。リセットと行き違った送信・削除は DO が 409 で断る
+  // 画面の state の epoch（問題のリセットの世代番号）。リセットと行き違った送信・削除は DO が 409 で断る。
+  // 省いた送信（この機能より前の画面）は、リセット後なら DO が 412 で断り、読み直しを促す
   const epochParam = new URL(request.url).searchParams.get("epoch");
   if (epochParam !== null && !/^[0-9]{1,15}$/.test(epochParam)) return apiError("bad_request", 400);
-  const epoch = epochParam === null ? 0 : Number(epochParam);
+  const epoch = epochParam === null ? null : Number(epochParam);
   let result: RoundImageWriteResult;
   if (request.method === "PUT") {
     // 本文を読む前に断れるものはすべて断る（認証のない送信の本文を読まない）
@@ -168,7 +174,12 @@ function writeFailure(denial: ImageWriteDenial): Response {
   const headers: Record<string, string> = {};
   if (denial.status === 401) headers["WWW-Authenticate"] = "Bearer";
   if (denial.retryAfter !== undefined) headers["Retry-After"] = String(denial.retryAfter);
-  return apiError(denial.error, denial.status, headers);
+  return apiError(
+    denial.error,
+    denial.status,
+    headers,
+    denial.error === "reload_required" ? ADMIN_RELOAD_MESSAGE : undefined,
+  );
 }
 
 const methodNotAllowed = () => json({ error: "method_not_allowed" } satisfies ApiErrorResponse, 405);
