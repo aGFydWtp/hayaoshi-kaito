@@ -46,6 +46,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
   min-height: 100vh;
+  /* 100vh はスマホでアドレスバーを隠したときの高さになり、表示中は内容が短くてもスクロールが出る */
+  min-height: 100svh;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-ja);
