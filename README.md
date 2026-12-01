@@ -73,14 +73,17 @@ PC では、回答が 1 行に並びます。
 
 ### 仕組み
 
-- Cloudflare Workers の Worker が 1 つあります（`src/index.ts`）。
+- Cloudflare Workers の Worker が 1 つあります（`src/index.ts`）。経路は Hono で書いています。
   - `POST /api/rooms` でルームを作り、`roomId` と `adminToken` を返します。
   - `GET /api/rooms/{roomId}/ws` の WebSocket を、そのルームの Durable Object に渡します。
   - `/r/{roomId}` と `/r/{roomId}/admin` は `public/participant.html` と `public/admin.html` を返します。
-  - それ以外は Workers Static Assets で `public/` を配信します。
+  - それ以外は Workers Static Assets で、ビルド結果の `dist/client/` を配信します。
 - ルームごとに Durable Object（`src/room.ts` の `Room`）が 1 つあり、問題・参加者・回答を SQLite ストレージに保存します。WebSocket は Hibernation API で受け付けます。期限切れのルームは Durable Object の alarm で消します。
 - 主催者 URL のトークンは URL のフラグメント（`#` のあと）に置き、サーバーにはハッシュだけを保存します。
-- 画面は `public/` の HTML・CSS・JavaScript で、ビルドはしません。
+- トップ画面は Preact と TypeScript で書き（`client/top/`）、Vite でビルドします。画面の中身はビルド時に HTML に書き出し、ブラウザで引き継いで動かします。
+- 参加者画面と主催者画面は `public/` の HTML・CSS・JavaScript で、ビルドで書き換えずにそのまま配信します。
+- Worker と画面で共有する通信の型は `src/shared/protocol.ts` にあります。
+- ビルドは Vite と `@cloudflare/vite-plugin` で Worker と画面をまとめて行い、`dist/` に書き出します。コードの整形とリントには Biome を使います。
 
 ### 必要なもの
 
@@ -92,10 +95,18 @@ PC では、回答が 1 行に並びます。
 
 ```sh
 pnpm install
-pnpm dev        # wrangler dev。表示された URL をブラウザで開きます
-pnpm test       # vitest（Durable Object を含むテスト）
+pnpm dev        # vite dev。Worker と画面をまとめて動かします。表示された URL をブラウザで開きます
+pnpm build      # vite build。Worker と画面を dist/ に書き出します
+pnpm preview    # vite preview。ビルド結果を手元で動かします
+pnpm test       # vite build のあと vitest（Durable Object を含むテスト）
+pnpm e2e        # Playwright（Chromium）の画面のテスト
 pnpm typecheck  # tsc
+pnpm lint       # Biome でリントし、整形がそろっているかを確かめます
+pnpm format     # Biome で整形します
 ```
+
+- テストは `wrangler.jsonc` の `assets.directory`（`dist/client`）から画面を配信するので、`pnpm test` は先にビルドします。ビルドせずに `vitest` を直接実行すると、`pnpm test` を使うよう案内するエラーで止まります。
+- `pnpm e2e` はビルドしてから `wrangler dev` で動かし、スマートフォン（幅 390px）と PC（幅 1440px）の画面で試します。`E2E_SERVER=dev pnpm e2e` で `vite dev` に向けて試せます。初めて実行するときは、先に `pnpm exec playwright install chromium` でブラウザを入れる必要があるかもしれません。見た目を比べる画像は macOS 用だけです（`tests/e2e/__screenshots__/darwin/`）。
 
 ### デプロイ
 
@@ -114,8 +125,10 @@ pnpm typecheck  # tsc
 3. デプロイします。
 
    ```sh
-   pnpm release    # wrangler deploy
+   pnpm release    # vite build → ビルド結果の確認 → wrangler deploy
    ```
+
+   デプロイは必ず `pnpm release` で行います。`wrangler deploy` はビルドしないので、単体で実行すると前回の `vite build` の結果（`dist/`）が古いままデプロイされます。`pnpm release` はビルドしたあと、`scripts/check-build.mjs` で `dist/` がソースより新しいことを確かめてからデプロイします。`wrangler.jsonc` は Vite に渡す設定で、デプロイには `vite build` が `dist/` に書き出す `wrangler.json` を使います。
 
 ### 任意の作業
 
@@ -124,12 +137,15 @@ pnpm typecheck  # tsc
 
 ### フォルダ構成
 
-| フォルダ | 中身 |
+| 場所 | 中身 |
 |---|---|
-| `src/` | Worker と Durable Object（`index.ts`、`room.ts`、`validation.ts`） |
-| `public/` | 画面の HTML・CSS・JavaScript、フォント、アイコン、`_headers` |
-| `tests/` | vitest のテスト。`tests/load/` に負荷テスト |
-| `scripts/` | フォントを生成するスクリプト |
+| `src/` | Worker と Durable Object（`index.ts`、`room.ts`、`validation.ts`）。`src/shared/` に Worker と画面で共有する通信の型 |
+| `client/` | トップ画面の Preact と TypeScript のコード。`client/top/` に画面、`client/lib/` に QR とコピーの処理 |
+| `index.html` | トップ画面の HTML。Vite はこのファイルからトップ画面をビルドします |
+| `public/` | 参加者画面・主催者画面の HTML と JavaScript、CSS、フォント、アイコン、`_headers`。ビルドでそのまま `dist/client/` にコピーします |
+| `dist/` | ビルド結果。`pnpm build` で作り、リポジトリには入れません |
+| `tests/` | vitest のテスト。`tests/e2e/` に Playwright の画面のテスト、`tests/load/` に負荷テスト |
+| `scripts/` | フォントを生成するスクリプトと、デプロイの前にビルド結果を確かめるスクリプト |
 | `claudedocs/` | 仕様書（`spec.md`） |
 
 ## ライセンス
