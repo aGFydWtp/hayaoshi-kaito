@@ -79,6 +79,9 @@ const MAX_MESSAGE_BYTES = 4096;
 const RATE_PER_SEC = 5;
 const RATE_BURST = 10;
 const RATE_MAX_CONSECUTIVE_VIOLATIONS = 10;
+/** ハートビートの文字列（public/common.js と一致させる） */
+export const HEARTBEAT_PING = "ping";
+export const HEARTBEAT_PONG = "pong";
 
 interface Bucket {
   tokens: number;
@@ -104,6 +107,10 @@ export class Room extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    // ハートビート: クライアントの "ping" にはランタイムが "pong" を返す。
+    // DO を起こさず、webSocketMessage（レート制限を含む）にも届かない。
+    // "ping" は JSON として不正なので、JSON プロトコルのメッセージと衝突しない。
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT_PING, HEARTBEAT_PONG));
     // スキーマはルーム作成時（init）にだけ作る。存在しない roomId への接続で
     // ストレージを書き込まないため、コンストラクタでは何もしない。
   }

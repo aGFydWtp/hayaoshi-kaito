@@ -49,17 +49,33 @@ export const FATAL_CLOSE_MESSAGES = {
   4410: "ルームが存在しないか期限切れです",
 };
 
+/** ハートビート（src/room.ts の setWebSocketAutoResponse と一致させる） */
+const HEARTBEAT_PING = "ping";
+const HEARTBEAT_PONG = "pong";
+/** 接続中に ping を送る間隔 */
+const PING_INTERVAL_MS = 25000;
+/** ping を送ってから何も届かなければ切れたとみなすまでの時間 */
+const LIVENESS_TIMEOUT_MS = 10000;
+/** 接続を始めてから確立しなければ諦めて再接続するまでの時間 */
+const CONNECT_TIMEOUT_MS = 15000;
+/** 応答がなく切れたとみなしたときに自分で閉じる切断コード（再接続する） */
+const DEAD_CLOSE_CODE = 4000;
+
 /**
  * WebSocket 接続を管理する。切断時は指数バックオフで再接続する。
+ * 接続中は定期的に ping を送り、応答がなければ（半開きの接続）切れたとみなして再接続する。
+ * 画面の復帰（visibilitychange / pageshow）とネットワーク復帰（online）では接続を確かめ直す。
  * handlers: { onOpen(send), onMessage(msg), onStatus(text|null), onFatal(text) }
  */
 export function createConnection(roomId, handlers) {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   const url = `${scheme}//${location.host}/api/rooms/${encodeURIComponent(roomId)}/ws`;
-  let ws = null;
+  let ws = null; // 現在の接続（切断処理を済ませたら null。古い接続のイベントは無視する）
   let attempt = 0;
   let stopped = false;
   let retryTimer = null; // 再接続待ちのタイマー（待っていなければ null）
+  let pingTimer = null; // ping を送る interval
+  let livenessTimer = null; // 応答待ちの期限（待っていなければ null）
 
   function send(data) {
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -69,15 +85,58 @@ export function createConnection(roomId, handlers) {
     return false;
   }
 
+  /** 期限までに何も届かなければ切れたとみなす。既に待っていれば期限は延ばさない */
+  function armLiveness(ms = LIVENESS_TIMEOUT_MS) {
+    if (livenessTimer !== null) return;
+    livenessTimer = setTimeout(() => {
+      livenessTimer = null;
+      abandon();
+    }, ms);
+  }
+
+  function clearLiveness() {
+    clearTimeout(livenessTimer);
+    livenessTimer = null;
+  }
+
+  function ping() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(HEARTBEAT_PING);
+    } catch {
+      // 送れなければ期限切れで切断扱いになる
+    }
+    armLiveness();
+  }
+
+  function stopTimers() {
+    clearInterval(pingTimer);
+    pingTimer = null;
+    clearLiveness();
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+
   function open() {
+    stopTimers();
     handlers.onStatus?.("接続中…");
-    ws = new WebSocket(url);
-    ws.addEventListener("open", () => {
+    const socket = new WebSocket(url);
+    ws = socket;
+    // 接続が確立しないまま止まった場合も、期限で諦めて再接続する
+    armLiveness(CONNECT_TIMEOUT_MS);
+    socket.addEventListener("open", () => {
+      if (socket !== ws) return;
       attempt = 0;
+      clearLiveness();
+      pingTimer = setInterval(ping, PING_INTERVAL_MS);
       handlers.onStatus?.(null);
       handlers.onOpen(send);
     });
-    ws.addEventListener("message", (ev) => {
+    socket.addEventListener("message", (ev) => {
+      if (socket !== ws) return;
+      // 何か届けば接続は生きている
+      clearLiveness();
+      if (ev.data === HEARTBEAT_PONG) return;
       let msg;
       try {
         msg = JSON.parse(ev.data);
@@ -86,33 +145,79 @@ export function createConnection(roomId, handlers) {
       }
       handlers.onMessage(msg, send);
     });
-    ws.addEventListener("close", (ev) => {
-      if (stopped) return;
-      const fatal = FATAL_CLOSE_MESSAGES[ev.code];
-      if (fatal) {
-        stopped = true;
-        handlers.onFatal(fatal);
-        return;
-      }
-      // 1008（送信過多など）で切られたときは数秒あけてから再接続する
-      const base = ev.code === 1008 ? 4000 : 500;
-      const delay = Math.min(30000, base * 2 ** attempt) * (0.5 + Math.random() / 2);
-      attempt++;
-      handlers.onStatus?.("接続が切れました。再接続しています…");
-      retryTimer = setTimeout(reconnectNow, delay);
+    socket.addEventListener("close", (ev) => {
+      if (socket !== ws) return;
+      handleClose(ev.code);
     });
   }
 
+  /** 切断の後始末。致命的なコードなら止め、それ以外はバックオフして再接続する */
+  function handleClose(code) {
+    ws = null;
+    stopTimers();
+    if (stopped) return;
+    const fatal = FATAL_CLOSE_MESSAGES[code];
+    if (fatal) {
+      stopped = true;
+      handlers.onFatal(fatal);
+      return;
+    }
+    // 1008（送信過多など）で切られたときは数秒あけてから再接続する
+    const base = code === 1008 ? 4000 : 500;
+    const delay = Math.min(30000, base * 2 ** attempt) * (0.5 + Math.random() / 2);
+    attempt++;
+    handlers.onStatus?.("接続が切れました。再接続しています…");
+    retryTimer = setTimeout(reconnectNow, delay);
+  }
+
+  /**
+   * 応答のない接続を見限る。半開きの接続では close イベントがすぐには届かないため、
+   * 古い接続は切り離して閉じ、close を待たずに再接続の手順へ進む。
+   */
+  function abandon() {
+    const socket = ws;
+    if (!socket) return;
+    ws = null;
+    try {
+      socket.close(DEAD_CLOSE_CODE, "heartbeat_timeout");
+    } catch {
+      // 既に閉じている
+    }
+    handleClose(DEAD_CLOSE_CODE);
+  }
+
   function reconnectNow() {
+    if (stopped) return;
     clearTimeout(retryTimer);
     retryTimer = null;
     open();
   }
 
-  // ネットワークが復帰したら待たずに再接続する
-  window.addEventListener("online", () => {
-    if (stopped || retryTimer === null) return;
-    reconnectNow();
+  /** 画面やネットワークが戻ったとき、待たずに接続を確かめ直す */
+  function onResume() {
+    if (stopped) return;
+    if (retryTimer !== null) {
+      // 長い切断でバックオフが伸びていても、戻ったらすぐ再接続する
+      attempt = 0;
+      reconnectNow();
+      return;
+    }
+    if (!ws || ws.readyState === WebSocket.CLOSED) {
+      reconnectNow();
+      return;
+    }
+    if (ws.readyState === WebSocket.OPEN) {
+      ping();
+      return;
+    }
+    // CONNECTING / CLOSING: 二重に接続しないよう、open / close を待つ（届かなければ期限で見限る）
+    armLiveness();
+  }
+
+  window.addEventListener("online", onResume);
+  window.addEventListener("pageshow", onResume);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") onResume();
   });
 
   open();

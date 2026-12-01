@@ -17,7 +17,15 @@ export class TestClient {
 
   private constructor(private readonly ws: WebSocket) {
     ws.addEventListener("message", (ev) => {
-      this.queue.push(JSON.parse(ev.data as string) as ServerMessage);
+      const data = ev.data as string;
+      let msg: ServerMessage;
+      try {
+        msg = JSON.parse(data) as ServerMessage;
+      } catch {
+        // ハートビートの "pong" など JSON でないフレームは type: "__raw__" で積む
+        msg = { type: "__raw__", data };
+      }
+      this.queue.push(msg);
       this.wake();
     });
     ws.addEventListener("close", (ev) => {
@@ -68,6 +76,11 @@ export class TestClient {
 
   send(data: unknown): void {
     this.ws.send(JSON.stringify(data));
+  }
+
+  /** JSON 化せずにそのまま送る（ハートビート用） */
+  sendRaw(text: string): void {
+    this.ws.send(text);
   }
 
   private wake(): void {

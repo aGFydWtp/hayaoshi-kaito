@@ -399,6 +399,28 @@ describe("接続", () => {
     expect(msgs.some((m) => m.code === "rate_limited")).toBe(true);
   });
 
+  it("ハートビート: \"ping\" には \"pong\" が返り、レート制限にもメッセージ処理にも届かない", async () => {
+    const { roomId } = await createRoom();
+    const c = await TestClient.participant(roomId, "c-ping");
+    // バースト（10）と連続違反の上限（10）を超える数を送っても切断されない
+    const count = 30;
+    for (let i = 0; i < count; i++) c.sendRaw("ping");
+    const received = await c.sync();
+    expect(received).toHaveLength(count);
+    expect(received.every((m) => m.type === "__raw__" && m.data === "pong")).toBe(true);
+    expect(c.closeInfo).toBeNull();
+  });
+
+  it("ハートビート: hello より前の \"ping\" でも切断されない", async () => {
+    const { roomId } = await createRoom();
+    const c = await TestClient.connect(roomId);
+    c.sendRaw("ping");
+    expect(await c.next()).toEqual({ type: "__raw__", data: "pong" });
+    c.send({ type: "hello", role: "participant", clientId: "c-ping-first" });
+    await c.expect("state");
+    expect(c.closeInfo).toBeNull();
+  });
+
   it("4 KB を超えるメッセージは bad_request", async () => {
     const { roomId } = await createRoom();
     const c = await TestClient.participant(roomId, "c-big");
