@@ -94,7 +94,11 @@ function serveAsset(request: Request, env: Env, path: string): Promise<Response>
 }
 
 const methodNotAllowed = () => json({ error: "method_not_allowed" } satisfies ApiErrorResponse, 405);
+const notFoundApi = () => json({ error: "not_found" } satisfies ApiErrorResponse, 404);
 const notFoundPage = () => new Response("Not Found", { status: 404 });
+
+/** WebSocket の URL（エンコードされたままのパスで判定する） */
+const RAW_WS_PATH = /^\/api\/rooms\/([^/]+)\/ws$/;
 
 /** 画面の roomId（12 文字の小文字 base32） */
 const ROOM_PAGE_ID = ":roomId{[a-z2-7]{12}}";
@@ -113,6 +117,22 @@ app.onError((err) => {
   throw err;
 });
 
+// パーセントエンコードを含む /api/*・/r/* は、デコードして別の経路（例: /api/%72ooms → /api/rooms）に
+// 一致させない。Hono は経路の判定前にパスをデコードするため、ここでエンコードされたままのパスで先に処理する。
+// roomId にも % は入らないので、WebSocket は不正な roomId として 4404 で閉じ、画面は 404 になる
+app.use(async (c, next) => {
+  const rawPath = new URL(c.req.url).pathname;
+  if (!rawPath.includes("%")) return next();
+  if (rawPath.startsWith("/api/")) {
+    const ws = RAW_WS_PATH.exec(rawPath);
+    if (!ws) return notFoundApi();
+    if (c.req.method !== "GET") return methodNotAllowed();
+    return handleWebSocket(c.req.raw, c.env, ws[1] ?? "");
+  }
+  if (rawPath.startsWith("/r/")) return notFoundPage();
+  return next();
+});
+
 // ルーム作成
 app.post("/api/rooms", (c) => createRoom(c.env));
 app.all("/api/rooms", methodNotAllowed);
@@ -124,7 +144,7 @@ app.get("/api/rooms/:roomId/ws", (c) =>
 app.all("/api/rooms/:roomId/ws", methodNotAllowed);
 
 // その他の /api/ 以下（/api そのものは静的アセットへ）
-app.all("/api/:rest{.*}", () => json({ error: "not_found" } satisfies ApiErrorResponse, 404));
+app.all("/api/:rest{.*}", notFoundApi);
 
 // 画面: /r/{roomId} → 参加者画面、/r/{roomId}/admin → 主催者画面（末尾スラッシュ可、GET・HEAD のみ）
 for (const path of [`/r/${ROOM_PAGE_ID}`, `/r/${ROOM_PAGE_ID}/`]) {

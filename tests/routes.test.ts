@@ -258,6 +258,62 @@ describe("画面 /r/:id と /r/:id/admin", () => {
   });
 });
 
+describe("パーセントエンコードを含むパス（/api/*・/r/*）", () => {
+  // 経路はエンコードされたままのパスで判定する（デコードして別の経路に一致させない）。
+  // 移行前のルーター（url.pathname を正規表現で判定）と同じ結果になる
+
+  /** roomId の 1 文字目をパーセントエンコードする（例: abc… → %61bc…） */
+  function encodeFirst(roomId: string): string {
+    return `%${roomId.charCodeAt(0).toString(16)}${roomId.slice(1)}`;
+  }
+
+  it("POST /api/%72ooms は 404 not_found（ルームは作らない）", async () => {
+    await expectJson(await fetchWorker("/api/%72ooms", { method: "POST" }), 404, { error: "not_found" });
+  });
+
+  it("GET /api/%72ooms/{roomId}/ws は 404 not_found", async () => {
+    const { roomId } = await createRoom();
+    await expectJson(await fetchWorker(`/api/%72ooms/${roomId}/ws`), 404, { error: "not_found" });
+  });
+
+  it("roomId をエンコードした WebSocket は、ルームがあっても 101 のあと 4404 で閉じる", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/api/rooms/${encodeFirst(roomId)}/ws`, {
+      headers: { Upgrade: "websocket", Origin: "http://example.com" },
+    });
+    expect(res.status).toBe(101);
+    expect((await TestClient.fromResponse(res).waitClose()).code).toBe(4404);
+  });
+
+  it("roomId をエンコードした WebSocket も、Upgrade がなければ 426・別 Origin なら 403・GET 以外は 405", async () => {
+    const { roomId } = await createRoom();
+    const path = `/api/rooms/${encodeFirst(roomId)}/ws`;
+    const noUpgrade = await fetchWorker(path);
+    expect(noUpgrade.status).toBe(426);
+    expectSecurityHeaders(noUpgrade);
+    await noUpgrade.body?.cancel();
+    const evil = await fetchWorker(path, { headers: { Upgrade: "websocket", Origin: "http://evil.example.net" } });
+    expect(evil.status).toBe(403);
+    await evil.body?.cancel();
+    await expectJson(await fetchWorker(path, { method: "POST" }), 405, { error: "method_not_allowed" });
+  });
+
+  it.each(["", "/admin"])("/r/{エンコードした roomId}%s は 404（本文 Not Found）", async (suffix) => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/r/${encodeFirst(roomId)}${suffix}`);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("Not Found");
+    expectSecurityHeaders(res);
+  });
+
+  it("/r/{roomId}/%61dmin は 404（本文 Not Found）", async () => {
+    const { roomId } = await createRoom();
+    const res = await fetchWorker(`/r/${roomId}/%61dmin`);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("Not Found");
+  });
+});
+
 describe("静的アセット（Worker を経由した場合）", () => {
   it("トップ画面は HTML を 200 で返し、セキュリティヘッダを付ける", async () => {
     const res = await fetchWorker("/");
