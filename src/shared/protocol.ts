@@ -122,9 +122,11 @@ export type AdminMessage =
   | { type: "announce_ranking"; round: number; epoch: number }
   /**
    * 最終順位の発表を終える。参加者の画面は、受付中ならその問題の回答に、公開済みならその問題の結果に戻る。
-   * 発表していなければ何もせずに最新の state を返す。epoch は publish などと同じ扱い
+   * round は終える発表の問題（主催者の画面の現在の問題）。現在の問題と違えば（別の画面で終えて次の問題で
+   * 発表し直したあとに届いた古い終了）、または発表していなければ、何もせずに最新の state を返す。
+   * epoch は publish などと同じ扱い
    */
-  | { type: "end_ranking_announcement"; epoch: number }
+  | { type: "end_ranking_announcement"; round: number; epoch: number }
   /** 順位ページを開いた・閉じた。開いている接続の state にだけ ranking（問ごとの順位を含む）を入れる */
   | { type: "watch_ranking"; watching: boolean };
 

@@ -174,7 +174,8 @@ test("受付中で回答がなければその問題を数えずに発表でき�
     await page.getByRole("button", { name: "次の問題" }).click();
     await expect(page.locator(".round-picker-label")).toHaveText("第2問");
     const pp = p.page;
-    await expect(pp.getByLabel("回答", { exact: true })).toBeVisible();
+    // 参加者は第2問の回答を書きかけている（まだ送っていない）
+    await pp.getByLabel("回答", { exact: true }).fill("打ちかけの回答");
 
     // 1. 順位ページで、第2問を数えずに発表する
     await rankingButton(page).click();
@@ -211,6 +212,8 @@ test("受付中で回答がなければその問題を数えずに発表でき�
     await expect(announce).toBeFocused();
     await expect(end).toHaveCount(0);
     await expect(pp.getByRole("heading", { level: 2 })).toHaveText("第2問");
+    // 書きかけていた回答は入力欄に残っている
+    await expect(pp.getByLabel("回答", { exact: true })).toHaveValue("打ちかけの回答");
     await submitAnswer(pp, "間宮林蔵");
     await expect(announce).toBeDisabled();
     await expect(page.locator("#announce-hint")).toHaveText("第2問に回答が届いています。第2問を公開すると発表できます");

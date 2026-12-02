@@ -160,4 +160,43 @@ describe("参加者の状態: 問題のリセット", () => {
     expect(s.notice).toBeNull();
     expect(s.draft).toBe("行き違った回答");
   });
+
+  it("入力欄に打ちかけた回答は、受付中の問題の発表を終えて同じ問題に戻ると入力欄に戻る", () => {
+    const { s } = setup();
+    const ranking = { rounds: [1], rows: [{ rank: 1, tied: false, name: "Alice", mine: true }] };
+    s.onMessage(state({ question: { round: 2, status: "open" } }));
+    expect(s.initialAnswer()).toBe("");
+    s.rememberTyping("打ちかけ");
+    s.onMessage(state({ question: { round: 2, status: "open" }, ranking }));
+    expect(s.view).toBe("ranking");
+    s.onMessage(state({ question: { round: 2, status: "open" } }));
+    expect(s.view).toBe("answer");
+    expect(s.initialAnswer()).toBe("打ちかけ");
+  });
+
+  it("打ちかけた回答は、問題が変わる・リセットされる・送信すると捨てる", () => {
+    const { s } = setup();
+    s.onMessage(state({ question: { round: 2, status: "open" } }));
+    s.rememberTyping("第2問の打ちかけ");
+    s.onMessage(state({ question: { round: 3, status: "open" } }));
+    expect(s.initialAnswer()).toBe("");
+
+    s.rememberTyping("第3問の打ちかけ");
+    s.onMessage(state({ epoch: 1, question: { round: 3, status: "open" } }));
+    expect(s.initialAnswer()).toBe("");
+
+    s.rememberTyping("送る回答");
+    s.submitAnswer("送る回答");
+    s.onMessage({ type: "ack", for: "submit", submitId: s.pending?.submitId ?? "", myAnswer: null });
+    expect(s.initialAnswer()).toBe("");
+  });
+
+  it("送信に失敗した回答（下書き）は、打ちかけた回答より優先して入力欄に戻す", () => {
+    const { s } = setup();
+    s.onMessage(state());
+    s.rememberTyping("送る回答");
+    s.submitAnswer("送る回答");
+    s.onMessage({ type: "error", code: "invalid_answer", message: "回答は 1〜200 文字で入力してください" });
+    expect(s.initialAnswer()).toBe("送る回答");
+  });
 });

@@ -166,7 +166,10 @@ export function AnswerForm({
           autocomplete="off"
           required
           value={value}
-          onInput={(ev) => setValue(ev.currentTarget.value)}
+          onInput={(ev) => {
+            setValue(ev.currentTarget.value);
+            session.rememberTyping(ev.currentTarget.value);
+          }}
           {...invalidAttrs(!ok, "answer-counter")}
         />
         <CharCounter used={answerLength(value)} max={ANSWER_MAX} warn={ANSWER_WARN} liveId="answer-counter" />

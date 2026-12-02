@@ -49,6 +49,11 @@ export class ParticipantSession {
   notice: string | null = null;
   /** 送信に失敗した回答（入力欄に戻す） */
   draft: string | null = null;
+  /**
+   * 入力欄に打ちかけている、まだ送っていない回答（どの問題のものか）。受付中の問題の最終順位の発表で入力欄が
+   * 消えても、発表を終えて同じ問題の回答の画面に戻ったら入力欄に戻す。問題が変わる・リセット・送信で捨てる
+   */
+  typing: { round: number; epoch: number; text: string } | null = null;
   /** 名前の変更の欄を開いているか・その欄のエラー */
   renameOpen = false;
   renameError: string | null = null;
@@ -109,6 +114,7 @@ export class ParticipantSession {
       this.editing = false;
       this.notice = null;
       this.draft = null;
+      this.typing = null;
     } else if (rankingEnded) {
       this.notice = null;
     }
@@ -181,6 +187,8 @@ export class ParticipantSession {
     if (!this.state) return;
     const p: Pending = { round: this.state.question.round, answer, submitId: uuid(), epoch: this.state.epoch };
     this.pending = p;
+    // 送った回答は打ちかけではなくなる（断られたら下書きとして入力欄に戻す）
+    this.typing = null;
     this.notice = null;
     this.send({ type: "submit", round: p.round, answer, submitId: p.submitId, epoch: p.epoch });
     this.onChange();
@@ -212,6 +220,23 @@ export class ParticipantSession {
     this.renameError = null;
     this.onChange();
     this.send({ type: "rename", name });
+  }
+
+  /** 入力欄の文字が変わった（打ちかけの回答として覚えておく。画面は描き直さない） */
+  rememberTyping(text: string): void {
+    if (!this.state) return;
+    this.typing = { round: this.state.question.round, epoch: this.state.epoch, text };
+  }
+
+  /**
+   * 回答の画面を出したときの入力欄の中身。送信に失敗した回答（下書き）、同じ問題で打ちかけていた回答、
+   * 修正前の回答（修正中）の順に使う
+   */
+  initialAnswer(): string {
+    if (this.draft !== null) return this.draft;
+    const t = this.typing;
+    if (t && this.state && t.round === this.state.question.round && t.epoch === this.state.epoch) return t.text;
+    return this.editing && this.state?.myAnswer ? this.state.myAnswer.answer : "";
   }
 
   /** 入力欄に戻らない画面に移るとき、送信に失敗した回答を捨てる。入力欄に戻したら消す */

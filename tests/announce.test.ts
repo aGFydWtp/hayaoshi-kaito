@@ -390,7 +390,7 @@ describe("発表を終える（end_ranking_announcement）", () => {
     await admin.expect("state");
     for (const p of [a, b, c]) await p.expect("state");
 
-    admin.send({ type: "end_ranking_announcement", epoch: 0 });
+    admin.send({ type: "end_ranking_announcement", round: 2, epoch: 0 });
     expect((await admin.expect("state")).rankingAnnounced).toBe(false);
     for (const p of [a, b, c]) {
       const st = await p.expect("state");
@@ -420,7 +420,7 @@ describe("発表を終える（end_ranking_announcement）", () => {
     await admin.expect("state");
     expect((await a.expect("state")).ranking).toBeDefined();
 
-    admin.send({ type: "end_ranking_announcement", epoch: 0 });
+    admin.send({ type: "end_ranking_announcement", round: 1, epoch: 0 });
     expect((await admin.expect("state")).rankingAnnounced).toBe(false);
     const st = await a.expect("state");
     expect(st.ranking).toBeUndefined();
@@ -446,14 +446,14 @@ describe("発表を終える（end_ranking_announcement）", () => {
     expect((await admin.expect("state")).rankingAnnounced).toBe(true);
     await a.expect("state");
 
-    admin.send({ type: "end_ranking_announcement", epoch: 0 });
+    admin.send({ type: "end_ranking_announcement", round: 1, epoch: 0 });
     expect((await admin.expect("state")).rankingAnnounced).toBe(true);
     expect(await a.sync()).toEqual([]);
-    a.send({ type: "end_ranking_announcement", epoch: 1 });
+    a.send({ type: "end_ranking_announcement", round: 1, epoch: 1 });
     await a.expectError("unauthorized");
     // epoch のない終了は、リセット後なので読み直しを促す
     const admin2 = await TestClient.admin(roomId, adminToken);
-    admin2.send({ type: "end_ranking_announcement" });
+    admin2.send({ type: "end_ranking_announcement", round: 1 });
     await admin2.expectError("reload_required");
     await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
       expect(s.storage.sql.exec("SELECT 1 FROM meta WHERE key = 'ranking_announced'").toArray()).toHaveLength(1);
@@ -463,9 +463,56 @@ describe("発表を終える（end_ranking_announcement）", () => {
     a.close();
   });
 
+  it("別の問題の発表への遅れた終了は何もしない（round が現在の問題と違えば state を返すだけ）", async () => {
+    const { roomId, adminToken, admin, a, b, c } = await setup();
+    await toRound2(admin, [a, b, c]);
+    // タブA（admin）が第2問の受付中の発表を表示している
+    admin.send({ type: "announce_ranking", round: 2, epoch: 0 });
+    await admin.expect("state");
+    await a.expect("state");
+    // タブBで発表を終え、第2問を公開して次の問題へ進み、第3問（受付中・回答なし）で発表し直す
+    const tabB = await TestClient.admin(roomId, adminToken);
+    tabB.send({ type: "end_ranking_announcement", round: 2, epoch: 0 });
+    expect((await tabB.expect("state")).rankingAnnounced).toBe(false);
+    tabB.send({ type: "publish", round: 2, epoch: 0 });
+    await tabB.expect("state");
+    tabB.send({ type: "next_question", fromRound: 2, epoch: 0 });
+    await tabB.expect("state");
+    tabB.send({ type: "announce_ranking", round: 3, epoch: 0 });
+    const announced = await tabB.expect("state");
+    expect(announced.rankingAnnounced).toBe(true);
+    expect(announced.currentRound).toBe(3);
+    // タブBの操作でタブA・参加者に届いた state を読み捨てる
+    expect((await admin.sync()).at(-1)?.rankingAnnounced).toBe(true);
+    await a.sync();
+
+    // タブAの遅れた「発表を終える」（第2問の発表に向けたもの）は、新しい発表を消さない
+    admin.send({ type: "end_ranking_announcement", round: 2, epoch: 0 });
+    const st = await admin.expect("state");
+    expect(st.rankingAnnounced).toBe(true);
+    expect(st.currentRound).toBe(3);
+    expect(await a.sync()).toEqual([]);
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      expect(s.storage.sql.exec("SELECT 1 FROM meta WHERE key = 'ranking_announced'").toArray()).toHaveLength(1);
+    });
+    // round のない・整数でない終了は bad_request（送信の回数の制限にかからないよう、タブBから送る）
+    tabB.send({ type: "end_ranking_announcement", epoch: 0 });
+    await tabB.expectError("bad_request");
+    tabB.send({ type: "end_ranking_announcement", round: "3", epoch: 0 });
+    await tabB.expectError("bad_request");
+    // 今の問題（第3問）の終了なら消える
+    tabB.send({ type: "end_ranking_announcement", round: 3, epoch: 0 });
+    expect((await tabB.expect("state")).rankingAnnounced).toBe(false);
+    admin.close();
+    tabB.close();
+    a.close();
+    b.close();
+    c.close();
+  });
+
   it("発表していなければ、終了は何もしない（最新の state を返すだけ）", async () => {
     const { admin, a } = await setup();
-    admin.send({ type: "end_ranking_announcement", epoch: 0 });
+    admin.send({ type: "end_ranking_announcement", round: 1, epoch: 0 });
     expect((await admin.expect("state")).rankingAnnounced).toBe(false);
     expect(await a.sync()).toEqual([]);
     admin.close();

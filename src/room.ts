@@ -924,11 +924,14 @@ export class Room extends DurableObject<Env> {
 
   /**
    * 最終順位の発表を終える（epoch は publish などと同じ扱い）。参加者の画面は、受付中ならその問題の回答に、
-   * 公開済みならその問題の結果に戻る。発表していなければ何もせず最新の state を返す
+   * 公開済みならその問題の結果に戻る。round（終える発表の、主催者の画面の現在の問題）が現在の問題と違う
+   * （別の画面で終えて次の問題へ進み、発表し直したあとに届いた古い終了）か、発表していなければ、
+   * 何もせず最新の state を返す
    */
   private handleEndRankingAnnouncement(ws: WebSocket, msg: Msg): void {
     if (this.rejectStaleAdminOp(ws, msg)) return;
-    if (!this.rankingAnnounced()) {
+    if (!Number.isSafeInteger(msg.round)) return this.sendError(ws, "bad_request");
+    if (msg.round !== this.currentQuestion().round || !this.rankingAnnounced()) {
       this.send(ws, this.adminState(getAttachment(ws)));
       return;
     }

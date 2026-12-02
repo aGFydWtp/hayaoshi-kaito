@@ -40,11 +40,13 @@ export function App({ roomId }: { roomId: string | null }) {
   useLayoutEffect(() => {
     // 画面の種類を body に示し、CSS でレイアウトを切り替える（名前入力は大きな見出し など）
     document.body.dataset.view = view;
-    // 入力欄に戻らない画面では、送信に失敗した回答を捨てる。名前がなければ名前の変更は閉じる。
-    // 受付中の問題の最終順位の発表中は、発表を終えると入力欄に戻るので捨てない（発表と行き違って断られた回答）
+    // 入力欄に戻らない画面では、送信に失敗した回答と打ちかけの回答を捨てる。名前がなければ名前の変更は閉じる。
+    // 受付中の問題の最終順位の発表中は、発表を終えると入力欄に戻るので捨てない（発表と行き違って断られた回答・
+    // 発表が始まったときに打ちかけていた回答）
     const backToAnswer = view === "ranking" && state?.question.status === "open";
     if (view === "name" || (view === "ranking" && !backToAnswer) || view === "results" || view === "submitted") {
       s.draft = null;
+      s.typing = null;
     }
     if (!me) s.renameOpen = false;
   });
@@ -59,7 +61,7 @@ export function App({ roomId }: { roomId: string | null }) {
   else if (view === "submitted") content = <SubmittedView session={s} state={state} />;
   else {
     const mode = s.editing ? "edit" : "new";
-    const initial = s.draft ?? (s.editing && state.myAnswer ? state.myAnswer.answer : "");
+    const initial = s.initialAnswer();
     // 問題のリセット（epoch が変わる）でも、次の問題へ進んだときと同じく入力欄を空にして作り直す
     content = (
       <AnswerForm

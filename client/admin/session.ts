@@ -162,7 +162,8 @@ export class AdminSession {
   /** 最終順位の発表を終える（参加者の画面は、受付中ならその問題の回答に、公開済みならその問題の結果に戻る） */
   endAnnouncement(): void {
     if (!this.state) return;
-    this.send({ type: "end_ranking_announcement", epoch: this.state.epoch });
+    // round は表示している発表の問題。別の画面で終えて次の問題で発表し直していたら、サーバーは何もしない
+    this.send({ type: "end_ranking_announcement", round: this.state.currentRound, epoch: this.state.epoch });
   }
 
   /** 送り直しの設定。送れなかったときは表示をサーバーの値に戻す（state 受信で確定する） */
