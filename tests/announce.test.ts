@@ -54,6 +54,13 @@ async function setup() {
   return { roomId, adminToken, admin, a, b, c, st };
 }
 
+/** 第2問（受付中・回答なし）に進み、参加者に届く state を読み捨てる */
+async function toRound2(admin: TestClient, participants: TestClient[]) {
+  admin.send({ type: "next_question", fromRound: 1, epoch: 0 });
+  await admin.expect("state");
+  for (const p of participants) await p.expect("state");
+}
+
 describe("最終順位の発表", () => {
   it("発表すると参加者の state に順位が入る（順位・同率・名前・自分の行だけで、問ごとの順位や内訳は入らない）", async () => {
     const { admin, a, b, c } = await setup();
@@ -217,23 +224,79 @@ describe("最終順位の発表", () => {
     p.close();
   });
 
-  it("受付中の問題があるときは発表しない（現在の問題が公開済みで round が一致するときだけ）", async () => {
-    const { roomId, adminToken, admin, a, b } = await setup();
-    // 第2問（受付中）に進む。公開済みの第1問はあるが、受付中なので発表しない
-    admin.send({ type: "next_question", fromRound: 1, epoch: 0 });
+  it("受付中で回答のない問題は数えずに発表できる（round が一致するときだけ。参加者の state は受付中のまま順位が入る）", async () => {
+    const { roomId, admin, a, b, c } = await setup();
+    await toRound2(admin, [a, b, c]);
+    // 古い round は何もしない
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
+    expect((await admin.expect("state")).rankingAnnounced).toBe(false);
+    expect(await a.sync()).toEqual([]);
+
+    admin.send({ type: "announce_ranking", round: 2, epoch: 0 });
+    const ast = await admin.expect("state");
+    expect(ast.rankingAnnounced).toBe(true);
+    expect(ast.currentRound).toBe(2);
+    const st = await a.expect("state");
+    expect(st.question).toEqual({ round: 2, status: "open" });
+    expect(st.results).toBeUndefined();
+    // 集計は公開済みの第1問だけ
+    expect(st.ranking).toEqual({
+      rounds: [1],
+      rows: [
+        { rank: 1, tied: false, name: "B", mine: false },
+        { rank: 2, tied: false, name: "A", mine: true },
+        { rank: 3, tied: false, name: "C", mine: false },
+      ],
+    });
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      expect(s.storage.sql.exec("SELECT status FROM questions WHERE round = 2").one().status).toBe("open");
+    });
+    admin.close();
+    a.close();
+    b.close();
+    c.close();
+  });
+
+  it("受付中の問題の発表中は回答を断る（not_accepting）。送信済みの submitId の再送は ack を返す", async () => {
+    const { roomId, adminToken, admin, a, b, c } = await setup();
+    await toRound2(admin, [a, b, c]);
+    admin.send({ type: "announce_ranking", round: 2, epoch: 0 });
     await admin.expect("state");
     await a.expect("state");
-    await b.expect("state");
-    for (const round of [1, 2]) {
-      admin.send({ type: "announce_ranking", round, epoch: 0 });
-      const st = await admin.expect("state");
-      expect(st.rankingAnnounced).toBe(false);
-      expect(st.currentRound).toBe(2);
-    }
-    expect(await a.sync()).toEqual([]);
-    // 受付中の第2問に回答できる
+
+    a.send({ type: "submit", round: 2, answer: "第2問", submitId: "s-a2", epoch: 0 });
+    const err = await a.expectError("not_accepting");
+    expect(err.message).toBe("順位の発表中は回答を受け付けていません");
+    expect(await admin.sync()).toEqual([]);
+    const admin2 = await TestClient.admin(roomId, adminToken);
+    admin2.send({ type: "get_round", round: 2, epoch: 0 });
+    const st = await admin2.expect("state");
+    expect((st.rounds as Array<{ round: number; answerCount: number }>).find((r) => r.round === 2)?.answerCount).toBe(
+      0,
+    );
+    // 公開済みの第1問で送信済みの submitId（再送）は、発表中でも冪等に ack を返す
+    a.send({ type: "submit", round: 1, answer: "答え", submitId: "s-a", epoch: 0 });
+    expect((await a.expect("ack")).submitId).toBe("s-a");
+    // 公開済みの第1問への新しい送信は、今までどおり受付終了の文言
+    a.send({ type: "submit", round: 1, answer: "答え", submitId: "s-a-new", epoch: 0 });
+    expect((await a.expectError("not_accepting")).message).toBe("この問題の回答受付は終了しています");
+    admin.close();
+    admin2.close();
+    a.close();
+    b.close();
+    c.close();
+  });
+
+  it("受付中の問題に回答が届いたあとは発表しない。その問題を公開すると発表できる", async () => {
+    const { roomId, adminToken, admin, a, b, c } = await setup();
+    await toRound2(admin, [a, b, c]);
+    // 回答が先に届けば、発表は何もしない
     await submit(a, 2, "第2問", "s-a2");
     await admin.expect("state");
+    admin.send({ type: "announce_ranking", round: 2, epoch: 0 });
+    const st = await admin.expect("state");
+    expect(st.rankingAnnounced).toBe(false);
+    expect(await a.sync()).toEqual([]);
 
     // 第2問を公開すれば、round 2 で発表できる（古い round 1 では何もしない）。
     // 送信の回数の制限にかからないよう、別の主催者の接続から操作する
@@ -250,6 +313,43 @@ describe("最終順位の発表", () => {
     admin2.close();
     a.close();
     b.close();
+    c.close();
+  });
+
+  it("公開済みの問題がなければ、受付中の第1問に回答がなくても発表しない", async () => {
+    const { adminToken, roomId } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    const p = await TestClient.joined(roomId, "c-first", "P");
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
+    const st = await admin.expect("state");
+    expect(st.rankingAnnounced).toBe(false);
+    expect((st.rounds as Array<{ answerCount: number }>)[0]!.answerCount).toBe(0);
+    expect(await p.sync()).toEqual([]);
+    admin.close();
+    p.close();
+  });
+
+  it("受付中の問題の発表中は、公開しても何もしない（「次の問題」は公開済みでないので進まない）", async () => {
+    const { roomId, admin, a, b, c } = await setup();
+    await toRound2(admin, [a, b, c]);
+    admin.send({ type: "announce_ranking", round: 2, epoch: 0 });
+    await admin.expect("state");
+    await a.expect("state");
+
+    admin.send({ type: "publish", round: 2, epoch: 0 });
+    const st = await admin.expect("state");
+    expect(st.rankingAnnounced).toBe(true);
+    expect((st.rounds as Array<{ round: number; status: string }>).at(-1)).toMatchObject({ round: 2, status: "open" });
+    admin.send({ type: "next_question", fromRound: 2, epoch: 0 });
+    expect((await admin.expect("state")).currentRound).toBe(2);
+    expect(await a.sync()).toEqual([]);
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      expect(s.storage.sql.exec("SELECT status FROM questions WHERE round = 2").one().status).toBe("open");
+    });
+    admin.close();
+    a.close();
+    b.close();
+    c.close();
   });
 
   it("発表中でも、未公開の問題への判定は参加者に配らない（公開済みの問題への判定だけ配る）", async () => {
@@ -258,8 +358,8 @@ describe("最終順位の発表", () => {
     await admin.expect("state");
     await a.expect("state");
     await b.expect("state");
-    // 発表中に次の問題へ進むと発表は消えるので、ここでは公開済みの第1問の判定だけを確かめる。
-    // 未公開の問題の判定は、次の問題で発表が消えたあとでしか起きないので、meta を戻して再現する
+    // 発表中に次の問題へ進むと発表は消える。受付中の問題の発表は回答がないときだけで、発表中は回答を断るので、
+    // 未公開の問題の回答への判定は発表していないときにしか起きない。ここでは meta を戻して再現する
     admin.send({ type: "next_question", fromRound: 1, epoch: 0 });
     await admin.expect("state");
     await a.expect("state");
@@ -279,6 +379,97 @@ describe("最終順位の発表", () => {
     admin.close();
     a.close();
     b.close();
+  });
+});
+
+describe("発表を終える（end_ranking_announcement）", () => {
+  it("受付中の問題の発表を終えると順位が消え、その問題に回答できる", async () => {
+    const { roomId, adminToken, admin, a, b, c } = await setup();
+    await toRound2(admin, [a, b, c]);
+    admin.send({ type: "announce_ranking", round: 2, epoch: 0 });
+    await admin.expect("state");
+    for (const p of [a, b, c]) await p.expect("state");
+
+    admin.send({ type: "end_ranking_announcement", epoch: 0 });
+    expect((await admin.expect("state")).rankingAnnounced).toBe(false);
+    for (const p of [a, b, c]) {
+      const st = await p.expect("state");
+      expect(st.ranking).toBeUndefined();
+      expect(st.question).toEqual({ round: 2, status: "open" });
+    }
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      expect(s.storage.sql.exec("SELECT 1 FROM meta WHERE key = 'ranking_announced'").toArray()).toHaveLength(0);
+    });
+    // 回答できる
+    const st = await submit(a, 2, "第2問", "s-a2");
+    expect(st.myAnswer).toEqual({ answer: "第2問", submitId: "s-a2" });
+    const admin2 = await TestClient.admin(roomId, adminToken);
+    admin2.send({ type: "get_round", round: 2, epoch: 0 });
+    const ast = await admin2.expect("state");
+    expect((ast.rounds as Array<{ round: number; answerCount: number }>).at(-1)?.answerCount).toBe(1);
+    admin.close();
+    admin2.close();
+    a.close();
+    b.close();
+    c.close();
+  });
+
+  it("公開済みの問題の発表も終えられる（参加者はその問題の結果に戻る）", async () => {
+    const { admin, a } = await setup();
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
+    await admin.expect("state");
+    expect((await a.expect("state")).ranking).toBeDefined();
+
+    admin.send({ type: "end_ranking_announcement", epoch: 0 });
+    expect((await admin.expect("state")).rankingAnnounced).toBe(false);
+    const st = await a.expect("state");
+    expect(st.ranking).toBeUndefined();
+    expect(st.question).toEqual({ round: 1, status: "published" });
+    expect(st.results).toHaveLength(3);
+    // 終えたあとは、もう一度発表できる
+    admin.send({ type: "announce_ranking", round: 1, epoch: 0 });
+    expect((await admin.expect("state")).rankingAnnounced).toBe(true);
+    admin.close();
+    a.close();
+  });
+
+  it("古い epoch の終了は何もしない（最新の state を返す）。参加者は送れない", async () => {
+    const { roomId, adminToken, admin, a } = await setup();
+    admin.send({ type: "reset_rounds" });
+    await admin.expect("state");
+    await a.expect("state");
+    // リセット後に第1問を公開して発表する（epoch 1）
+    admin.send({ type: "publish", round: 1, epoch: 1 });
+    await admin.expect("state");
+    await a.expect("state");
+    admin.send({ type: "announce_ranking", round: 1, epoch: 1 });
+    expect((await admin.expect("state")).rankingAnnounced).toBe(true);
+    await a.expect("state");
+
+    admin.send({ type: "end_ranking_announcement", epoch: 0 });
+    expect((await admin.expect("state")).rankingAnnounced).toBe(true);
+    expect(await a.sync()).toEqual([]);
+    a.send({ type: "end_ranking_announcement", epoch: 1 });
+    await a.expectError("unauthorized");
+    // epoch のない終了は、リセット後なので読み直しを促す
+    const admin2 = await TestClient.admin(roomId, adminToken);
+    admin2.send({ type: "end_ranking_announcement" });
+    await admin2.expectError("reload_required");
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      expect(s.storage.sql.exec("SELECT 1 FROM meta WHERE key = 'ranking_announced'").toArray()).toHaveLength(1);
+    });
+    admin.close();
+    admin2.close();
+    a.close();
+  });
+
+  it("発表していなければ、終了は何もしない（最新の state を返すだけ）", async () => {
+    const { admin, a } = await setup();
+    admin.send({ type: "end_ranking_announcement", epoch: 0 });
+    expect((await admin.expect("state")).rankingAnnounced).toBe(false);
+    expect(await a.sync()).toEqual([]);
+    admin.close();
+    a.close();
   });
 });
 

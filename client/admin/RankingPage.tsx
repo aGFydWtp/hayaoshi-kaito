@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AdminState } from "../../src/shared/protocol";
 import { rankingBreakdown } from "../../src/shared/ranking";
@@ -14,10 +15,22 @@ function RankLabel({ rank }: { rank: number }) {
   );
 }
 
+/** 説明の 2 文。狭い画面は「。」でつないで 1 段落、PC は 1 文ずつ改行する */
+function TwoSentences({ first, second }: { first: ComponentChildren; second: ComponentChildren }) {
+  return (
+    <>
+      <span>{first}</span>
+      <span class="rk-sep">。</span>
+      <span>{second}</span>
+    </>
+  );
+}
+
 /**
  * 主催者の最終順位のページ（ヘッダの「順位」から開く。ボードの代わりに出す）。
  * 狭い画面は 1 人 1 行の一覧（内訳の 1 行付き）、PC は問ごとの順位の列を並べた表（内訳の列は出さない）。
- * 「参加者に発表」で参加者の画面に順位を出す（次の問題・問題のリセットで消える）
+ * 「参加者に発表」で参加者の画面に順位を出す（「発表を終える」・次の問題・問題のリセットで消える）。
+ * 受付中の問題は、回答が 1 件もなければ数えずに発表できる（発表中はその問題の回答を受け付けず、公開もできない）
  */
 export function RankingPage({
   state,
@@ -32,12 +45,64 @@ export function RankingPage({
   // 開いたら見出しにフォーカスする（画面の切り替えを読み上げで伝える）
   useLayoutEffect(() => heading.current?.focus(), []);
 
+  const announceButton = useRef<HTMLButtonElement>(null);
+  const endButton = useRef<HTMLButtonElement>(null);
+  // 押したボタンが無効になる・消えるので、もう一方のボタン（発表 → 発表を終える、発表を終える → 参加者に発表）に
+  // フォーカスを移す。応答の state が届いて押せるようになるまで覚えておき、利用者がフォーカスを動かしたら諦める
+  const refocus = useRef<"announce" | "end" | null>(null);
+  useLayoutEffect(() => {
+    const want = refocus.current;
+    if (!want) return;
+    const to = want === "end" ? endButton.current : announceButton.current;
+    const from = want === "end" ? announceButton.current : endButton.current;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== from) {
+      refocus.current = null;
+      return;
+    }
+    if (!to || to.disabled) return;
+    to.focus();
+    refocus.current = null;
+  });
+
   const ranking = state.ranking;
-  const current = state.rounds.find((r) => r.round === state.currentRound);
+  const round = state.currentRound;
+  const current = state.rounds.find((r) => r.round === round);
   const hasRounds = Boolean(ranking && ranking.rounds.length > 0);
   const announced = state.rankingAnnounced;
-  // 受付中の問題があるうちは発表できない（発表すると参加者がその問題に回答できなくなる）
-  const openRound = current?.status === "open" ? current.round : null;
+  const open = current?.status === "open";
+  // 受付中の問題は、回答がなければ数えずに発表できる。回答が届いていれば、その問題を公開するまで発表できない
+  const openWithAnswers = open && (current?.answerCount ?? 0) > 0;
+  const canAnnounce = hasRounds && !announced && !openWithAnswers;
+
+  let hint = null;
+  if (announced) {
+    hint = (
+      <>
+        発表を終えると、参加者の画面は第{round}問の{open ? "回答" : "結果"}に戻ります
+      </>
+    );
+  } else if (open && !hasRounds) {
+    hint = <>受付中の第{round}問を公開すると発表できます</>;
+  } else if (openWithAnswers) {
+    hint = (
+      <TwoSentences first={<>第{round}問に回答が届いています</>} second={<>第{round}問を公開すると発表できます</>} />
+    );
+  } else if (open) {
+    hint = (
+      <TwoSentences
+        first={<>回答のない第{round}問は数えずに発表します</>}
+        second={<>発表中は第{round}問の回答を受け付けません</>}
+      />
+    );
+  } else {
+    hint = (
+      <TwoSentences
+        first="発表すると、参加者の画面にこの順位が出ます"
+        second="次の問題を始めると、参加者の画面は回答に戻ります"
+      />
+    );
+  }
 
   let summary = null;
   if (!ranking) summary = <p>集計中…</p>;
@@ -66,27 +131,41 @@ export function RankingPage({
         {summary}
       </div>
       <div class="rk-announce">
-        <button
-          id="announce-ranking"
-          class="primary"
-          type="button"
-          aria-describedby="announce-hint"
-          disabled={!session.connected || !hasRounds || announced || openRound !== null}
-          onClick={() => session.announceRanking()}
-        >
-          {announced ? "発表中" : "参加者に発表"}
-        </button>
-        {openRound !== null ? (
-          <p id="announce-hint" class="hint-text">
-            受付中の第{openRound}問を公開すると発表できます
-          </p>
-        ) : (
-          <p id="announce-hint" class="hint-text">
-            <span>発表すると、参加者の画面にこの順位が出ます</span>
-            <span class="rk-sep">。</span>
-            <span>次の問題を始めると、参加者の画面は回答に戻ります</span>
-          </p>
-        )}
+        <div class="rk-announce-actions">
+          <button
+            id="announce-ranking"
+            ref={announceButton}
+            class="primary"
+            type="button"
+            aria-describedby="announce-hint"
+            disabled={!session.connected || !canAnnounce}
+            onClick={() => {
+              refocus.current = "end";
+              session.announceRanking();
+            }}
+          >
+            {announced ? "発表中" : "参加者に発表"}
+          </button>
+          {announced && (
+            <button
+              id="end-announcement"
+              ref={endButton}
+              class="secondary"
+              type="button"
+              aria-describedby="announce-hint"
+              disabled={!session.connected}
+              onClick={() => {
+                refocus.current = "announce";
+                session.endAnnouncement();
+              }}
+            >
+              発表を終える
+            </button>
+          )}
+        </div>
+        <p id="announce-hint" class="hint-text">
+          {hint}
+        </p>
       </div>
       {ranking && hasRounds && (
         <>

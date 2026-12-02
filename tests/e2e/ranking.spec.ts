@@ -116,12 +116,18 @@ test("順位ページを開いて戻り、参加者に発表すると参加者�
     await expect(pp.getByLabel("回答", { exact: true })).toBeVisible();
     await expect(pp.locator(".my-rank")).toHaveCount(0);
 
-    // 発表は消えている。受付中の第2問があるあいだは発表できない
+    // 発表は消えている。受付中の第2問に回答がないうちは、第2問を数えずに発表できる
     await button.click();
     await expect(announce).toHaveText("参加者に発表");
-    await expect(announce).toBeDisabled();
-    await expect(page.locator("#announce-hint")).toHaveText("受付中の第2問を公開すると発表できます");
+    await expect(announce).toBeEnabled();
+    await expect(page.locator("#announce-hint")).toHaveText(
+      "回答のない第2問は数えずに発表します。発表中は第2問の回答を受け付けません",
+    );
     await expect(page.locator(".hint-text", { hasText: "受付中の第2問は数えていません" })).toBeVisible();
+    // 第2問に回答が届くと、第2問を公開するまで発表できない
+    await b.submit("間宮林蔵");
+    await expect(announce).toBeDisabled();
+    await expect(page.locator("#announce-hint")).toHaveText("第2問に回答が届いています。第2問を公開すると発表できます");
     // 第2問を公開すれば発表できる（この画面からは操作を続けて送ったので、回数の制限にかからないよう別の主催者の接続で公開する）
     const host = await HostClient.connect(baseURL ?? "", roomId, adminToken);
     clients.push(host);
@@ -145,4 +151,102 @@ test("公開した問題がなければ、順位ページに知らせを出し�
   // もう一度押すとボードに戻る
   await rankingButton(page).click();
   await expect(page.locator(".count")).toHaveText("回答数: 0");
+});
+
+test("受付中で回答がなければその問題を数えずに発表でき、発表を終えると回答の画面に戻る", async ({
+  page,
+  request,
+  browser,
+}, testInfo) => {
+  const { roomId, adminToken } = await createRoom(request);
+  await page.goto(adminPath(roomId, adminToken));
+  await expect(page.locator(".count")).toHaveText("回答数: 0");
+  const p = await newDevice(browser, testInfo);
+  try {
+    // 第1問: A が正解して公開し、第2問（受付中・回答なし）に進む
+    await join(p.page, roomId, "参加者A");
+    await submitAnswer(p.page, "伊能忠敬");
+    await expect(page.locator(".count")).toHaveText("回答数: 1");
+    await page.getByRole("button", { name: "○（正解） 参加者A" }).click();
+    await expect(page.getByRole("button", { name: "○（正解） 参加者A" })).toHaveAttribute("aria-pressed", "true");
+    page.once("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: "回答を公開" }).click();
+    await page.getByRole("button", { name: "次の問題" }).click();
+    await expect(page.locator(".round-picker-label")).toHaveText("第2問");
+    const pp = p.page;
+    await expect(pp.getByLabel("回答", { exact: true })).toBeVisible();
+
+    // 1. 順位ページで、第2問を数えずに発表する
+    await rankingButton(page).click();
+    await expect(page.locator(".rk-summary")).toHaveText("第1問を集計・参加者 1人");
+    const announce = page.locator("#announce-ranking");
+    await expect(page.locator("#announce-hint")).toHaveText(
+      "回答のない第2問は数えずに発表します。発表中は第2問の回答を受け付けません",
+    );
+    await announce.click();
+    await expect(announce).toHaveText("発表中");
+    await expect(announce).toBeDisabled();
+    const end = page.getByRole("button", { name: "発表を終える" });
+    await expect(end).toBeVisible();
+    await expect(page.locator("#announce-hint")).toHaveText("発表を終えると、参加者の画面は第2問の回答に戻ります");
+
+    // 2. 参加者の画面に順位が出る（集計は第1問だけ）。回答欄は出ない
+    await expect(pp.getByRole("heading", { level: 2, name: "最終順位" })).toBeVisible();
+    await expect(pp.locator(".rk-head p")).toHaveText("第1問の結果");
+    await expect(pp.locator(".my-rank-num")).toHaveText("1位");
+    await expect(pp.getByLabel("回答", { exact: true })).toHaveCount(0);
+
+    // 3. 発表中はボードの「回答を公開」を押せない
+    await page.getByRole("button", { name: "ボードに戻る" }).click();
+    const publish = page.getByRole("button", { name: "回答を公開" });
+    await expect(publish).toBeDisabled();
+    await expect(publish).toHaveAccessibleDescription("順位の発表中は公開できません。順位ページで発表を終えてください");
+
+    // 4. 発表を終えると、参加者は第2問の回答の画面に戻り、回答できる
+    await rankingButton(page).click();
+    await end.click();
+    await expect(announce).toHaveText("参加者に発表");
+    await expect(announce).toBeEnabled();
+    // 消えた「発表を終える」の代わりに、「参加者に発表」にフォーカスを移す
+    await expect(announce).toBeFocused();
+    await expect(end).toHaveCount(0);
+    await expect(pp.getByRole("heading", { level: 2 })).toHaveText("第2問");
+    await submitAnswer(pp, "間宮林蔵");
+    await expect(announce).toBeDisabled();
+    await expect(page.locator("#announce-hint")).toHaveText("第2問に回答が届いています。第2問を公開すると発表できます");
+    await page.getByRole("button", { name: "ボードに戻る" }).click();
+    await expect(page.locator(".count")).toHaveText("回答数: 1");
+    await expect(page.getByRole("button", { name: "回答を公開" })).toBeEnabled();
+    expectNoPageErrors(pp);
+  } finally {
+    await p.context.close();
+  }
+});
+
+test("公開済みの問題の発表を終えると、参加者はその問題の結果に戻る", async ({ page, request, browser }, testInfo) => {
+  const { roomId, adminToken } = await createRoom(request);
+  await page.goto(adminPath(roomId, adminToken));
+  await expect(page.locator(".count")).toHaveText("回答数: 0");
+  const p = await newDevice(browser, testInfo);
+  try {
+    await join(p.page, roomId, "参加者A");
+    await submitAnswer(p.page, "伊能忠敬");
+    await expect(page.locator(".count")).toHaveText("回答数: 1");
+    page.once("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: "回答を公開" }).click();
+    await expect(page.getByRole("button", { name: "次の問題" })).toBeEnabled();
+
+    await rankingButton(page).click();
+    await page.locator("#announce-ranking").click();
+    await expect(page.locator("#announce-hint")).toHaveText("発表を終えると、参加者の画面は第1問の結果に戻ります");
+    const pp = p.page;
+    await expect(pp.getByRole("heading", { level: 2, name: "最終順位" })).toBeVisible();
+    await page.getByRole("button", { name: "発表を終える" }).click();
+    await expect(page.locator("#announce-ranking")).toHaveText("参加者に発表");
+    await expect(pp.getByRole("heading", { level: 2 })).toHaveText("第1問");
+    await expect(pp.locator(".my-rank")).toHaveCount(0);
+    expectNoPageErrors(pp);
+  } finally {
+    await p.context.close();
+  }
 });

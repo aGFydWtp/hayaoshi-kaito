@@ -40,8 +40,12 @@ export function App({ roomId }: { roomId: string | null }) {
   useLayoutEffect(() => {
     // 画面の種類を body に示し、CSS でレイアウトを切り替える（名前入力は大きな見出し など）
     document.body.dataset.view = view;
-    // 入力欄に戻らない画面では、送信に失敗した回答を捨てる。名前がなければ名前の変更は閉じる
-    if (view === "name" || view === "ranking" || view === "results" || view === "submitted") s.draft = null;
+    // 入力欄に戻らない画面では、送信に失敗した回答を捨てる。名前がなければ名前の変更は閉じる。
+    // 受付中の問題の最終順位の発表中は、発表を終えると入力欄に戻るので捨てない（発表と行き違って断られた回答）
+    const backToAnswer = view === "ranking" && state?.question.status === "open";
+    if (view === "name" || (view === "ranking" && !backToAnswer) || view === "results" || view === "submitted") {
+      s.draft = null;
+    }
     if (!me) s.renameOpen = false;
   });
 

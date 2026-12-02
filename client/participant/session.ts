@@ -101,11 +101,16 @@ export class ParticipantSession {
     // 問題のリセットは、第1問のままでも次の問題へ進んだときと同じに扱う（epoch が変わる）
     const roundChanged =
       !this.state || this.state.question.round !== next.question.round || this.state.epoch !== next.epoch;
+    // 最終順位の発表を終えた（同じ問題に戻る）。発表中に断られた送信のお知らせは古くなるので消す
+    // （断られた回答は下書きとして残り、回答の画面に戻ると入力欄に入る）
+    const rankingEnded = Boolean(this.state?.ranking) && !next.ranking;
     this.state = next;
     if (roundChanged) {
       this.editing = false;
       this.notice = null;
       this.draft = null;
+    } else if (rankingEnded) {
+      this.notice = null;
     }
     if (this.pending && (this.pending.round !== next.question.round || this.pending.epoch !== next.epoch)) {
       this.pending = null;
@@ -222,9 +227,10 @@ export class ParticipantSession {
     if (!this.state) return "connecting";
     if (this.pending) return "pending";
     if (!this.state.me) return "name";
-    // 主催者が最終順位を発表している間は順位を出す（次の問題・問題のリセットで発表が消えると回答の画面に戻る）
-    // 念のため、現在の問題が受付中なら回答の画面を優先する（サーバーは公開済みのときだけ発表する）
-    if (this.state.ranking && this.state.question.status === "published") return "ranking";
+    // 主催者が最終順位を発表している間は、現在の問題が受付中でも順位を出す（受付中の問題の発表は回答がないときだけで、
+    // 発表中の回答はサーバーが断る）。発表を終えると、受付中なら回答の画面、公開済みなら結果の画面に戻る。
+    // 次の問題・問題のリセットでも発表は消える
+    if (this.state.ranking) return "ranking";
     if (this.state.question.status === "published") return "results";
     if (this.state.myAnswer && !this.editing) return "submitted";
     return "answer";

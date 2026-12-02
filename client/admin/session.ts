@@ -159,6 +159,12 @@ export class AdminSession {
     this.send({ type: "announce_ranking", round: this.state.currentRound, epoch: this.state.epoch });
   }
 
+  /** 最終順位の発表を終える（参加者の画面は、受付中ならその問題の回答に、公開済みならその問題の結果に戻る） */
+  endAnnouncement(): void {
+    if (!this.state) return;
+    this.send({ type: "end_ranking_announcement", epoch: this.state.epoch });
+  }
+
   /** 送り直しの設定。送れなかったときは表示をサーバーの値に戻す（state 受信で確定する） */
   setAllowResubmit(allow: boolean): void {
     if (!this.send({ type: "set_settings", allowResubmit: allow })) this.onChange();

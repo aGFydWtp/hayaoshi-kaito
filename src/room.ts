@@ -70,6 +70,9 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
  */
 export const ADMIN_RELOAD_MESSAGE = "問題がリセットされました。ページを読み込み直してください";
 
+/** 受付中の問題の最終順位を発表している間の送信を断る文言（not_accepting） */
+export const RANKING_ANNOUNCED_MESSAGE = "順位の発表中は回答を受け付けていません";
+
 /** 独自の切断コード（6.2 節） */
 export const CloseCode = {
   unauthorized: 4401,
@@ -456,6 +459,7 @@ export class Room extends DurableObject<Env> {
         case "get_round":
         case "reset_rounds":
         case "announce_ranking":
+        case "end_ranking_announcement":
         case "watch_ranking":
           return this.sendError(ws, "unauthorized");
         default:
@@ -484,6 +488,8 @@ export class Room extends DurableObject<Env> {
         return this.handleResetRounds();
       case "announce_ranking":
         return this.handleAnnounceRanking(ws, msg);
+      case "end_ranking_announcement":
+        return this.handleEndRankingAnnouncement(ws, msg);
       case "watch_ranking":
         return this.handleWatchRanking(ws, att, msg);
       case "hello":
@@ -715,11 +721,14 @@ export class Room extends DurableObject<Env> {
       .exec<{ seq: number }>("SELECT seq FROM answers WHERE round = ? AND client_id = ?", round as number, att.clientId)
       .toArray()[0];
 
-    // 4. 現在の問題でない、または公開済み
+    // 4. 現在の問題でない、または公開済み。受付中でも、最終順位の発表中は受け付けない
+    //    （発表は回答のない受付中の問題でだけ始められる。発表と送信は await を挟まず 1 件ずつ処理するので、
+    //    送信が先なら発表が断り、発表が先ならここで断る）
     const current = this.currentQuestion();
     if (round !== current.round || current.status !== "open") {
       return this.sendError(ws, "not_accepting");
     }
+    if (this.rankingAnnounced()) return this.sendError(ws, "not_accepting", RANKING_ANNOUNCED_MESSAGE);
 
     // 5. 既存回答あり・送り直し不許可
     if (existing && !this.allowResubmit()) return this.sendError(ws, "already_submitted");
@@ -757,7 +766,7 @@ export class Room extends DurableObject<Env> {
   // ------------------------------------------------------------------
 
   /**
-   * 主催者の操作（publish・next_question・set_mark・get_round）の epoch を確かめる。
+   * 主催者の操作（publish・next_question・set_mark・get_round・announce_ranking・end_ranking_announcement）の epoch を確かめる。
    * 整数でなければ bad_request。省いた操作（この機能より前の画面）は、リセットしていないルーム（epoch 0）では通し、
    * リセット後は reload_required で読み直しを促す。今の epoch と違えば（問題のリセットと行き違った操作）何も変えず、
    * お知らせも出さずに最新の state を返す。どれかで応答したら true
@@ -783,8 +792,9 @@ export class Room extends DurableObject<Env> {
     if (this.rejectStaleAdminOp(ws, msg)) return;
     if (!Number.isSafeInteger(msg.round)) return this.sendError(ws, "bad_request");
     const current = this.currentQuestion();
-    if (msg.round !== current.round || current.status !== "open") {
-      // 状態と合わない要求は何もせず最新状態を返す（FR-4）
+    // 状態と合わない要求は何もせず最新状態を返す（FR-4）。受付中の問題の最終順位を発表している間も公開しない
+    // （発表を終えてから公開する）
+    if (msg.round !== current.round || current.status !== "open" || this.rankingAnnounced()) {
       this.send(ws, this.adminState(getAttachment(ws)));
       return;
     }
@@ -882,18 +892,47 @@ export class Room extends DurableObject<Env> {
     this.broadcast({ participants: true, admins: true });
   }
 
-  /** 最終順位を参加者に発表する。公開済みの問題がなければ何もしない（epoch は publish などと同じ扱い） */
+  /**
+   * 最終順位を参加者に発表する（epoch は publish などと同じ扱い）。集計は公開済みの問題だけ。
+   * 発表できるのは、round が現在の問題と一致し、現在の問題が公開済みか、受付中で回答が 1 件もなく公開済みの問題が
+   * 1 問以上あるとき。受付中の問題の発表中は、その問題への回答を断り、公開もしない（発表を終えるまで）。
+   * 状態と合わない要求は何もせず最新の state を返す（next_question の fromRound と同じ）
+   */
   private handleAnnounceRanking(ws: WebSocket, msg: Msg): void {
     if (this.rejectStaleAdminOp(ws, msg)) return;
     if (!Number.isSafeInteger(msg.round)) return this.sendError(ws, "bad_request");
-    // 発表できるのは、現在の問題を公開したあとだけ（受付中の問題があるうちに発表すると、参加者が回答できなくなる）。
-    // 状態と合わない要求は何もせず最新の state を返す（next_question の fromRound と同じ）
     const current = this.currentQuestion();
-    if (msg.round !== current.round || current.status !== "published") {
+    if (msg.round !== current.round || !(current.status === "published" || this.canAnnounceWhileOpen(current.round))) {
       this.send(ws, this.adminState(getAttachment(ws)));
       return;
     }
     this.setMeta("ranking_announced", "1");
+    this.broadcast({ participants: true, admins: true });
+  }
+
+  /** 受付中の問題（round）に回答が 1 件もなく、公開済みの問題が 1 問以上ある（その問題を数えずに発表できる） */
+  private canAnnounceWhileOpen(round: number): boolean {
+    const { answers, published } = this.sql
+      .exec<{ answers: number; published: number }>(
+        `SELECT (SELECT COUNT(*) FROM answers WHERE round = ?) AS answers,
+                (SELECT COUNT(*) FROM questions WHERE status = 'published') AS published`,
+        round,
+      )
+      .one();
+    return answers === 0 && published > 0;
+  }
+
+  /**
+   * 最終順位の発表を終える（epoch は publish などと同じ扱い）。参加者の画面は、受付中ならその問題の回答に、
+   * 公開済みならその問題の結果に戻る。発表していなければ何もせず最新の state を返す
+   */
+  private handleEndRankingAnnouncement(ws: WebSocket, msg: Msg): void {
+    if (this.rejectStaleAdminOp(ws, msg)) return;
+    if (!this.rankingAnnounced()) {
+      this.send(ws, this.adminState(getAttachment(ws)));
+      return;
+    }
+    this.sql.exec("DELETE FROM meta WHERE key = 'ranking_announced'");
     this.broadcast({ participants: true, admins: true });
   }
 

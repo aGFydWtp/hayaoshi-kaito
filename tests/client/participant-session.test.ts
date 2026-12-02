@@ -128,12 +128,36 @@ describe("参加者の状態: 問題のリセット", () => {
     expect(s.view).toBe("answer");
   });
 
-  it("最終順位は、現在の問題が公開済みのときだけ出す（受付中なら回答の画面を優先する）", () => {
+  it("最終順位は、発表中なら受付中の問題でも出し、発表が終わると回答・結果の画面に戻る", () => {
     const { s } = setup();
     const ranking = { rounds: [1], rows: [{ rank: 1, tied: false, name: "Alice", mine: true }] };
     s.onMessage(state({ question: { round: 1, status: "published" }, ranking }));
     expect(s.view).toBe("ranking");
+    s.onMessage(state({ question: { round: 1, status: "published" } }));
+    expect(s.view).toBe("results");
     s.onMessage(state({ question: { round: 2, status: "open" }, ranking }));
+    expect(s.view).toBe("ranking");
+    s.onMessage(state({ question: { round: 2, status: "open" } }));
     expect(s.view).toBe("answer");
+  });
+
+  it("発表と行き違った送信が not_accepting で断られたら、送信待ちを解き、発表を終えたら回答を入力欄に戻す", () => {
+    const { s } = setup();
+    const ranking = { rounds: [1], rows: [{ rank: 1, tied: false, name: "Alice", mine: true }] };
+    s.onMessage(state({ question: { round: 2, status: "open" } }));
+    s.submitAnswer("行き違った回答");
+    // 発表の state が先に届く（送信待ちの表示のまま）
+    s.onMessage(state({ question: { round: 2, status: "open" }, ranking }));
+    expect(s.view).toBe("pending");
+    s.onMessage({ type: "error", code: "not_accepting", message: "順位の発表中は回答を受け付けていません" });
+    expect(s.pending).toBeNull();
+    expect(s.view).toBe("ranking");
+    expect(s.draft).toBe("行き違った回答");
+
+    // 発表を終えると回答の画面に戻る。発表中のお知らせは古くなるので消し、回答は入力欄に戻す
+    s.onMessage(state({ question: { round: 2, status: "open" } }));
+    expect(s.view).toBe("answer");
+    expect(s.notice).toBeNull();
+    expect(s.draft).toBe("行き違った回答");
   });
 });

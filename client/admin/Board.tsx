@@ -88,6 +88,8 @@ export function Board({
 }) {
   const connected = session.connected;
   const current = state.rounds.find((r) => r.round === state.currentRound);
+  // 受付中の問題の最終順位を発表している間は公開できない（サーバーも何もしない）。順位ページで発表を終えてから公開する
+  const announcedOpen = state.rankingAnnounced && current?.status === "open";
   const viewing = state.rounds.find((r) => r.round === state.viewRound);
   const selected = String(session.selectedRound ?? state.viewRound);
 
@@ -142,7 +144,8 @@ export function Board({
           <button
             class="primary"
             type="button"
-            disabled={!connected || current?.status !== "open"}
+            disabled={!connected || current?.status !== "open" || state.rankingAnnounced}
+            aria-describedby={announcedOpen ? "publish-hint" : undefined}
             onClick={() => session.publish()}
           >
             回答を公開
@@ -155,6 +158,11 @@ export function Board({
           >
             次の問題
           </button>
+          {announcedOpen && (
+            <p id="publish-hint" class="hint-text action-hint">
+              順位の発表中は公開できません。順位ページで発表を終えてください
+            </p>
+          )}
         </div>
         {/* 問題切替の行の下（PC では回答数と同じ行の左） */}
         <RoundImagePanel

@@ -101,7 +101,8 @@ export type ParticipantMessage =
   | { type: "submit"; round: number; answer: string; submitId: string; epoch: number };
 
 /**
- * 主催者の操作。publish・next_question・set_mark・get_round の epoch は画面の state の epoch（省くと 0）。
+ * 主催者の操作。publish・next_question・set_mark・get_round・announce_ranking・end_ranking_announcement の epoch は
+ * 画面の state の epoch（省くと 0）。
  * 今の epoch と違えば（問題のリセットと行き違った操作）何も変えず、エラーも出さずに最新の state を返す
  */
 export type AdminMessage =
@@ -113,11 +114,17 @@ export type AdminMessage =
   /** 問題のリセット: すべての問題の回答・正誤・画像を消して第1問（受付中）から始める。参加者・ルーム・設定は残す */
   | { type: "reset_rounds" }
   /**
-   * 最終順位を参加者に発表する。現在の問題が公開済みで round が一致するときだけ発表し、合わなければ何もせずに
-   * 最新の state を返す（受付中の問題があるうちは発表しない）。発表は「次の問題」と問題のリセットで消える。
-   * epoch は publish などと同じ扱い
+   * 最終順位を参加者に発表する。集計は公開済みの問題だけ。round が現在の問題と一致し、現在の問題が公開済みか、
+   * 受付中で回答が 1 件もなく公開済みの問題が 1 問以上あるときだけ発表し、合わなければ何もせずに最新の state を返す。
+   * 受付中の問題の発表中は、その問題への submit を not_accepting で断り、publish も何もしない。
+   * 発表は end_ranking_announcement・「次の問題」・問題のリセットで消える。epoch は publish などと同じ扱い
    */
   | { type: "announce_ranking"; round: number; epoch: number }
+  /**
+   * 最終順位の発表を終える。参加者の画面は、受付中ならその問題の回答に、公開済みならその問題の結果に戻る。
+   * 発表していなければ何もせずに最新の state を返す。epoch は publish などと同じ扱い
+   */
+  | { type: "end_ranking_announcement"; epoch: number }
   /** 順位ページを開いた・閉じた。開いている接続の state にだけ ranking（問ごとの順位を含む）を入れる */
   | { type: "watch_ranking"; watching: boolean };
 
@@ -155,7 +162,7 @@ export interface ParticipantState {
   image: RoundImage | null;
   /** 公開済みのときだけ */
   results?: ResultRow[];
-  /** 最終順位を発表しているときだけ（問ごとの順位・内訳は入れない） */
+  /** 最終順位を発表しているときだけ（問ごとの順位・内訳は入れない）。現在の問題が受付中でも入ることがある */
   ranking?: ParticipantRanking;
 }
 

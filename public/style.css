@@ -885,6 +885,8 @@ body.admin .site-header { min-height: 58px; padding-block: 4px; }
   background: var(--surface);
 }
 .action-bar button { min-height: 52px; padding: 0 8px; letter-spacing: 0.04em; }
+/* 最終順位の発表中だけ出す、公開できない理由（ボタンの下に 2 列ぶち抜き） */
+.action-bar .action-hint { grid-column: 1 / -1; margin: 0; }
 
 /* 問題の画像（問題切替の行の下）。なければ「画像を追加」、あればサムネイルと差し替え・削除 */
 .board-bar { flex-wrap: wrap; row-gap: 12px; }
@@ -1337,6 +1339,8 @@ html.confirm-open { overflow: hidden; }
     background: none;
   }
   .action-bar button { min-height: 60px; padding: 0 28px; font-size: 20px; }
+  .action-bar:has(.action-hint) { justify-content: flex-end; }
+  .action-bar .action-hint { flex-basis: 100%; text-align: right; }
 
   /* 列は 順位・名前（208px）・回答・判定（196px）。見出し行は置かない */
   .answers.judge { --rank-w: 56px; }
@@ -1453,7 +1457,8 @@ html.confirm-open { overflow: hidden; }
 .rk-back { align-self: flex-start; height: 44px; min-height: 44px; gap: 6px; margin-top: 12px; padding: 0 14px 0 10px; }
 .rk-page .rk-head { padding: 18px 0 16px; }
 .rk-announce { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; }
-.rk-announce .primary { min-height: 52px; padding: 0 16px; letter-spacing: 0.04em; }
+.rk-announce-actions { display: flex; flex-direction: column; gap: 8px; }
+.rk-announce-actions button { min-height: 52px; padding: 0 16px; letter-spacing: 0.04em; }
 .rk-announce .hint-text { line-height: 1.5; }
 .rk-table-wrap,
 .rk-pc-only { display: none; }
@@ -1501,7 +1506,8 @@ body[data-view="ranking"]:not(.admin) main { padding-top: 18px; }
   }
   .rk-back { grid-area: back; height: 48px; min-height: 48px; margin-top: 0; padding: 0 16px 0 12px; }
   .rk-announce { grid-area: announce; flex-direction: row-reverse; align-items: center; justify-content: flex-start; gap: 16px; padding: 0; }
-  .rk-announce .primary { flex-shrink: 0; min-height: 60px; padding: 0 28px; font-size: 20px; }
+  .rk-announce-actions { flex-direction: row; flex-shrink: 0; gap: 12px; }
+  .rk-announce-actions button { min-height: 60px; padding: 0 28px; font-size: 20px; }
   .rk-announce .hint-text { text-align: right; }
   .rk-announce .hint-text span { display: block; }
   .rk-announce .hint-text .rk-sep { display: none; }
