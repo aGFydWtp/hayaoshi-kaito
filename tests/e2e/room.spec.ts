@@ -77,8 +77,8 @@ test("参加して複数行の回答を送る。残り文字数は 20 文字以�
   await submitAnswer(page, "一行目\n二行目");
   await expect(page.locator(".my-answer")).toHaveText("一行目\n二行目");
   await expect(page.locator(".my-answer")).toHaveClass(/long/);
-  // 送り直しは既定で不許可
-  await expect(page.getByRole("button", { name: "修正" })).toHaveCount(0);
+  // 新しいルームは送り直しを許可して始まる
+  await expect(page.getByRole("button", { name: "修正" })).toBeVisible();
 });
 
 test("主催者は到着順に回答を見て判定し、公開すると参加者に結果と自分の行が出る", async ({
@@ -162,18 +162,18 @@ test("主催者は到着順に回答を見て判定し、公開すると参加�
   }
 });
 
-test("送り直しを許可すると、修正した回答は最後尾に並ぶ", async ({ page, request, browser }, testInfo) => {
+test("送り直しは最初から許可され、修正した回答は最後尾に並ぶ", async ({ page, request, browser }, testInfo) => {
   const { roomId, adminToken } = await createRoom(request);
   await page.goto(adminPath(roomId, adminToken));
   await expect(page.locator(".count")).toHaveText("回答数: 0");
 
-  // ルーム設定で送り直しを許可する
+  // ルーム設定を開くと、送り直しは最初から「許可」になっている
   await page.getByRole("button", { name: "ルーム設定" }).click();
   const settings = page.getByRole("dialog", { name: "ルーム設定" });
   await expect(settings).toBeVisible();
   await expect(settings.getByLabel("参加者 URL")).toHaveValue(new RegExp(`/r/${roomId}$`));
   await expect(settings.getByRole("img", { name: "参加者用URLのQRコード" })).toBeVisible();
-  await settings.getByLabel("回答の送り直し").selectOption("1");
+  await expect(settings.getByLabel("回答の送り直し")).toHaveValue("1");
   // スマホでは全画面のモーダル（閉じるボタンあり）、PC ではポップオーバー（閉じるボタンなし・Esc で閉じる）
   if ((testInfo.project.use.viewport?.width ?? 0) >= 960) {
     await expect(settings.getByRole("button", { name: "閉じる" })).toBeHidden();

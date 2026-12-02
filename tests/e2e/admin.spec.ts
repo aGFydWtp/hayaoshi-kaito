@@ -409,14 +409,15 @@ test("送り直しの設定はサーバーの値を表示し、変えると参�
   clients.push(host);
   await settingsButton(page).click();
   const select = page.getByLabel("回答の送り直し");
-  await expect(select).toHaveValue("0");
+  // 新しいルームは「許可」で始まる
+  await expect(select).toHaveValue("1");
   await expect(select).toHaveAttribute("aria-describedby", "resubmit-hint");
   await expect(page.locator("#resubmit-hint")).toHaveText("許可すると、送り直した回答は最後尾に並びます");
-  await select.selectOption("1");
-  await host.nextState((s) => s.allowResubmit === true);
+  await select.selectOption("0");
+  await host.nextState((s) => s.allowResubmit === false);
   // ほかの主催者画面での変更も反映する
-  await host.setAllowResubmit(false);
-  await expect(select).toHaveValue("0");
+  await host.setAllowResubmit(true);
+  await expect(select).toHaveValue("1");
   await closeSettings(page);
 });
 

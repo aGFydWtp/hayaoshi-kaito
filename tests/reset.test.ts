@@ -161,6 +161,24 @@ describe("問題のリセット", () => {
     b.close();
   });
 
+  it("送り直しを不許可にしたルームは、リセットしても不許可のまま（初期値の許可に戻さない）", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    admin.send({ type: "set_settings", allowResubmit: false });
+    expect(await admin.expect("state")).toMatchObject({ allowResubmit: false });
+
+    expect(await reset(admin)).toMatchObject({ allowResubmit: false, currentRound: 1 });
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      expect(metaOf(s.storage.sql, "allow_resubmit")).toBe("0");
+    });
+    const a = await TestClient.joined(roomId, "c-a", "Alice");
+    await submit(a, 1, "最初", "s-1", 1);
+    a.send({ type: "submit", round: 1, answer: "二回目", submitId: "s-2", epoch: 1 });
+    await a.expectError("already_submitted");
+    admin.close();
+    a.close();
+  });
+
   it("過去の問題を見ている主催者も含め、主催者の全接続の表示中の問題を第1問に戻す", async () => {
     const { roomId, adminToken } = await createRoom();
     const admin = await TestClient.admin(roomId, adminToken);

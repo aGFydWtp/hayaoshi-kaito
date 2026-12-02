@@ -285,7 +285,7 @@ export function Howto() {
               <p class="howto-title">名前を入れて回答を送る</p>
               <p class="howto-desc mob-only">送信すると主催者の画面に届きます。</p>
               <p class="howto-desc desk-only">
-                主催者が許可していれば、修正して送り直せます（到着順は最後になります）。
+                主催者が不許可にしていなければ、修正して送り直せます（到着順は最後になります）。
               </p>
             </div>
             <MiniPhone />
@@ -301,7 +301,7 @@ export function Howto() {
           </li>
         </ol>
         <p class="top-note mob-only">
-          主催者が許可していれば、送信後に修正して送り直せます（到着順は最後になります）。
+          主催者が不許可にしていなければ、送信後に修正して送り直せます（到着順は最後になります）。
         </p>
       </section>
 

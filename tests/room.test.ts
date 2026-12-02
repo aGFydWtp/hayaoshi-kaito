@@ -1,4 +1,5 @@
 // biome-ignore-all lint/style/noNonNullAssertion: 前の expect で存在を確かめた値を取り出す（なければテストが落ちる）
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createRoom, type ServerMessage, TestClient } from "./helpers";
@@ -41,7 +42,7 @@ describe("管理者認証", () => {
     const state = await c.expect("state");
     expect(state).toMatchObject({
       roomId,
-      allowResubmit: false,
+      allowResubmit: true,
       currentRound: 1,
       viewRound: 1,
       rounds: [{ round: 1, status: "open", answerCount: 0 }],
@@ -123,7 +124,10 @@ describe("回答の順序と送信判定", () => {
   });
 
   it("送り直し不許可: 回答済みの参加者の新しい送信は already_submitted", async () => {
-    const { roomId } = await createRoom();
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    admin.send({ type: "set_settings", allowResubmit: false });
+    expect(await admin.expect("state")).toMatchObject({ allowResubmit: false });
     const a = await TestClient.joined(roomId, "c-a", "Alice");
     await submit(a, 1, "最初", "s-1");
     a.send({ type: "submit", round: 1, answer: "二回目", submitId: "s-2" });
@@ -251,6 +255,81 @@ describe("回答の順序と送信判定", () => {
     await a.expectError("invalid_answer");
     const st = await submit(a, 1, "😀".repeat(200), "s-e2");
     expect((st.myAnswer as { answer: string }).answer).toBe("😀".repeat(200));
+  });
+});
+
+describe("送り直しの設定（新しいルームは許可・既存のルームはそのまま）", () => {
+  /** ルームの meta の allow_resubmit（なければ null） */
+  async function storedAllowResubmit(roomId: string): Promise<string | null> {
+    return runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      const row = s.storage.sql
+        .exec<{ value: string }>("SELECT value FROM meta WHERE key = 'allow_resubmit'")
+        .toArray()[0];
+      return row?.value ?? null;
+    });
+  }
+
+  it("新しいルームは最初から送り直しを許可し、設定を送らなくても回答済みの参加者が送り直せる", async () => {
+    const { roomId } = await createRoom();
+    expect(await storedAllowResubmit(roomId)).toBe("1");
+    const a = await TestClient.joined(roomId, "c-a", "Alice");
+    const first = await submit(a, 1, "最初", "s-1");
+    expect(first.allowResubmit).toBe(true);
+    const second = await submit(a, 1, "直した", "s-2");
+    expect(second.myAnswer).toEqual({ answer: "直した", submitId: "s-2" });
+  });
+
+  it("主催者は不許可にでき、許可に戻せる（保存した値を使う）", async () => {
+    const { roomId, adminToken } = await createRoom();
+    const admin = await TestClient.admin(roomId, adminToken);
+    const a = await TestClient.joined(roomId, "c-a", "Alice");
+    await admin.sync();
+    admin.send({ type: "set_settings", allowResubmit: false });
+    expect(await admin.expect("state")).toMatchObject({ allowResubmit: false });
+    expect(await a.expect("state")).toMatchObject({ allowResubmit: false });
+    expect(await storedAllowResubmit(roomId)).toBe("0");
+
+    await submit(a, 1, "最初", "s-1");
+    a.send({ type: "submit", round: 1, answer: "二回目", submitId: "s-2" });
+    await a.expectError("already_submitted");
+
+    admin.send({ type: "set_settings", allowResubmit: true });
+    await admin.sync();
+    await a.sync();
+    expect(await storedAllowResubmit(roomId)).toBe("1");
+    const st = await submit(a, 1, "三回目", "s-3");
+    expect(st.myAnswer).toEqual({ answer: "三回目", submitId: "s-3" });
+  });
+
+  it("不許可で保存された既存のルームは、つなぎ直しても不許可のまま", async () => {
+    const { roomId, adminToken } = await createRoom();
+    // 初期値が不許可だったころに作られたルームを再現する
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      s.storage.sql.exec("UPDATE meta SET value = '0' WHERE key = 'allow_resubmit'");
+    });
+    const admin = await TestClient.connect(roomId);
+    admin.send({ type: "hello", role: "admin", adminToken });
+    expect(await admin.expect("state")).toMatchObject({ allowResubmit: false });
+    const a = await TestClient.joined(roomId, "c-a", "Alice");
+    await submit(a, 1, "最初", "s-1");
+    a.send({ type: "submit", round: 1, answer: "二回目", submitId: "s-2" });
+    await a.expectError("already_submitted");
+    expect(await storedAllowResubmit(roomId)).toBe("0");
+  });
+
+  it("値が保存されていないルームは不許可として扱い、値を書き足さない", async () => {
+    const { roomId, adminToken } = await createRoom();
+    await runInDurableObject(env.ROOM.getByName(roomId), (_i, s) => {
+      s.storage.sql.exec("DELETE FROM meta WHERE key = 'allow_resubmit'");
+    });
+    const admin = await TestClient.connect(roomId);
+    admin.send({ type: "hello", role: "admin", adminToken });
+    expect(await admin.expect("state")).toMatchObject({ allowResubmit: false });
+    const a = await TestClient.joined(roomId, "c-a", "Alice");
+    await submit(a, 1, "最初", "s-1");
+    a.send({ type: "submit", round: 1, answer: "二回目", submitId: "s-2" });
+    await a.expectError("already_submitted");
+    expect(await storedAllowResubmit(roomId)).toBeNull();
   });
 });
 

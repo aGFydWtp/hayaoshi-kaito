@@ -246,6 +246,9 @@ test("送り直しの許可・不許可の切り替えで、修正のボタン�
   await join(page, roomId, "参加者A");
   await submitAnswer(page, "最初の回答");
   const edit = page.getByRole("button", { name: "修正" });
+  // 新しいルームは許可で始まる。不許可にするとボタンが消える
+  await expect(edit).toBeVisible();
+  await host.setAllowResubmit(false);
   await expect(edit).toHaveCount(0);
 
   await host.setAllowResubmit(true);

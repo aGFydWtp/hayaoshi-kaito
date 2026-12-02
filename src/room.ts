@@ -238,7 +238,9 @@ export class Room extends DurableObject<Env> {
         ["admin_token_hash", adminTokenHash],
         ["created_at", String(now)],
         ["last_activity_at", String(now)],
-        ["allow_resubmit", "0"],
+        // 新しいルームは送り直しを許可して始める（主催者が設定で不許可にできる）。
+        // 既存のルームは保存済みの値を使い、値がなければ不許可（allowResubmit()）のまま
+        ["allow_resubmit", "1"],
         ["current_round", "1"],
       ];
       for (const [k, v] of meta) {
@@ -1252,6 +1254,7 @@ export class Room extends DurableObject<Env> {
     );
   }
 
+  /** 送り直しの設定。値がない（保存されていない）ときは不許可として扱う */
   private allowResubmit(): boolean {
     return this.getMeta("allow_resubmit") === "1";
   }
