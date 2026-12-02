@@ -199,7 +199,9 @@ async function submit(conn, round, answer, submitId, rec, label) {
   const from = conn.msgs.length;
   const sentAt = Date.now();
   const sentAtHr = performance.timeOrigin + performance.now(); // sub-ms, to order sends within the same ms
-  conn.send({ type: "submit", round, answer, submitId });
+  // 問題のリセットの世代番号。リセットしたことのあるルームでは、付けないと断られる
+  const epoch = conn.lastState()?.epoch ?? 0;
+  conn.send({ type: "submit", round, answer, submitId, epoch });
   const r = await conn.waitFor(
     (m) => (m.type === "ack" && m.for === "submit" && m.submitId === submitId) || m.type === "error",
     15000,
